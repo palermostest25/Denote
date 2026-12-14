@@ -47,7 +47,8 @@ struct ModelPickerView: View {
                 if !selection.isEmpty {
                     Section("Selected") { row(ModelInfo(id: selection, ownedBy: nil)) }
                 }
-                let recents = settings.recentModels.filter { $0 != selection && (models.isEmpty || models.contains(where: { m in m.id == $0 })) }
+                let known = Set(models.map(\.id))
+                let recents = settings.recentModels.filter { id in id != selection && (known.isEmpty || known.contains(id)) }
                 if !recents.isEmpty {
                     Section("Recent") {
                         ForEach(recents.prefix(5), id: \.self) { row(ModelInfo(id: $0, ownedBy: nil)) }

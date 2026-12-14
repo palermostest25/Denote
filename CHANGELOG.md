@@ -2,6 +2,29 @@
 
 All notable changes to Denote are documented here. Versions follow semantic versioning.
 
+## 0.3.0
+
+### Added
+- **Groq Whisper transcription.** Paste a free Groq key in Settings › Transcription. Choose large-v3-turbo or large-v3. Audio is uploaded in 8-minute parts with timestamps, and rate limits are retried automatically. It can also be an opt-in fallback when on-device transcription fails.
+- **Transcribe With…** on every recording sends it to a specific engine (on-device, Groq or a custom server).
+- **Test Transcription** in Settings speaks a sentence with the system voice and transcribes it with the selected engine, showing the result or the exact error.
+- **Live Activity and Dynamic Island.** While recording, they show a live timer and title with Pause/Resume, Bookmark and Stop buttons. These work from the Lock Screen without opening the app. After you stop, the activity shows *Saved* and links to the recording.
+- **Control Center / Lock Screen / Action button control**, and a Quick Record widget for the Home Screen and Lock Screen.
+- New Shortcuts: *Start or Stop Recording*, *Stop Recording* and *Add Bookmark*.
+- `denote://record`, `denote://recorder` and `denote://open?id=` links.
+- Groq preset for AI notes and chat.
+- Library filter chips, a sort menu (newest, oldest, longest, title), and suggested questions in Ask.
+- iPad keyboard shortcuts: ⌘N record, ⌘, settings, Space pause/resume, ⌘B bookmark, ⌘↩ stop.
+
+### Changed
+- **Model selection rebuilt.** A searchable picker groups models by vendor and keeps chat-incompatible models apart. It remembers recent models, caches each provider's list (so it opens instantly and works offline), and accepts any typed model ID.
+- The provider editor checks the connection automatically as you type ("Connected · N models"), preselects a sensible model, and has a show/hide toggle for the key.
+- A model chip in Notes and Ask switches the model in place.
+- The model list parser accepts OpenAI, Ollama and bare-array formats. Entries without an ID are skipped instead of failing the whole list.
+- On-device transcription reserves the speech locale before use. It falls back to the on-device SFSpeechRecognizer if SpeechAnalyzer fails, and error messages now point to the fix.
+- Redesigned recorder: larger timer, a smoother waveform drawn with Canvas, pulsing status, and a bookmark strip.
+- Pausing keeps the microphone input open (without recording), so Resume works from the Lock Screen.
+
 ## [0.2.0] - 2026-12-14
 
 Recommended first install.
