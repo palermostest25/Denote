@@ -15,9 +15,10 @@ struct SSEParser {
     mutating func feed(_ chunk: String) -> [Event] {
         buffer += chunk
         var events: [Event] = []
-        while let range = buffer.range(of: "\n") {
-            var line = String(buffer[buffer.startIndex..<range.lowerBound])
-            buffer.removeSubrange(buffer.startIndex..<range.upperBound)
+        // "\r\n" is a single Character in Swift, so match both forms explicitly.
+        while let index = buffer.firstIndex(where: { $0 == "\n" || $0 == "\r\n" }) {
+            var line = String(buffer[buffer.startIndex..<index])
+            buffer.removeSubrange(buffer.startIndex...index)
             if line.hasSuffix("\r") { line.removeLast() }
             events.append(contentsOf: consume(line: line))
         }
