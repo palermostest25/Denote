@@ -19,6 +19,15 @@ final class SettingsStore: ObservableObject {
     @Published var customTemplates: [NoteTemplate] { didSet { save(customTemplates, key: Keys.customTemplates) } }
     @Published var hasCompletedOnboarding: Bool { didSet { defaults.set(hasCompletedOnboarding, forKey: Keys.onboarding) } }
     @Published var hasSeenConsentNotice: Bool { didSet { defaults.set(hasSeenConsentNotice, forKey: Keys.consent) } }
+    /// Last model list fetched per provider (keyed by profile id), so the picker opens instantly and works offline.
+    @Published var modelCache: [String: [ModelInfo]] { didSet { save(modelCache, key: Keys.modelCache) } }
+    /// Most recently chosen model IDs, newest first.
+    @Published var recentModels: [String] { didSet { defaults.set(recentModels, forKey: Keys.recentModels) } }
+    @Published var groqModel: String { didSet { defaults.set(groqModel, forKey: Keys.groqModel) } }
+    /// Opt-in: when on-device transcription fails, retry with Groq (uploads audio).
+    @Published var cloudFallback: Bool { didSet { defaults.set(cloudFallback, forKey: Keys.cloudFallback) } }
+    @Published var librarySort: LibrarySort { didSet { defaults.set(librarySort.rawValue, forKey: Keys.librarySort) } }
+    @Published var showLiveActivity: Bool { didSet { defaults.set(showLiveActivity, forKey: Keys.liveActivity) } }
 
     enum Keys {
         static let profiles = "ai.profiles"
@@ -33,6 +42,12 @@ final class SettingsStore: ObservableObject {
         static let customTemplates = "ai.customTemplates"
         static let onboarding = "app.onboardingComplete"
         static let consent = "app.consentNoticeSeen"
+        static let modelCache = "ai.modelCache"
+        static let recentModels = "ai.recentModels"
+        static let groqModel = "transcription.groqModel"
+        static let cloudFallback = "transcription.cloudFallback"
+        static let librarySort = "library.sort"
+        static let liveActivity = "recorder.liveActivity"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -49,6 +64,25 @@ final class SettingsStore: ObservableObject {
         customTemplates = Self.load([NoteTemplate].self, defaults, Keys.customTemplates) ?? []
         hasCompletedOnboarding = defaults.bool(forKey: Keys.onboarding)
         hasSeenConsentNotice = defaults.bool(forKey: Keys.consent)
+        modelCache = Self.load([String: [ModelInfo]].self, defaults, Keys.modelCache) ?? [:]
+        recentModels = defaults.stringArray(forKey: Keys.recentModels) ?? []
+        groqModel = defaults.string(forKey: Keys.groqModel) ?? GroqDefaults.transcriptionModel
+        cloudFallback = defaults.bool(forKey: Keys.cloudFallback)
+        librarySort = defaults.string(forKey: Keys.librarySort).flatMap(LibrarySort.init(rawValue:)) ?? .newest
+        showLiveActivity = defaults.object(forKey: Keys.liveActivity) as? Bool ?? true
+    }
+
+    func noteRecentModel(_ id: String) {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        recentModels = Array(([trimmed] + recentModels.filter { $0 != trimmed }).prefix(6))
+    }
+
+    /// Sets the model of a provider (used by quick switchers in Notes and Ask).
+    func setModel(_ id: String, for profileID: UUID) {
+        guard let index = profiles.firstIndex(where: { $0.id == profileID }) else { return }
+        profiles[index].model = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        noteRecentModel(id)
     }
 
     var allTemplates: [NoteTemplate] { NoteTemplate.builtIn + customTemplates }
@@ -81,6 +115,7 @@ final class SettingsStore: ObservableObject {
 
     func remove(_ profile: AIProfile) {
         profiles.removeAll { $0.id == profile.id }
+        modelCache[profile.id.uuidString] = nil
         if defaultProfileID == profile.id { defaultProfileID = profiles.first?.id }
     }
 
@@ -92,4 +127,25 @@ final class SettingsStore: ObservableObject {
         guard let data = defaults.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(type, from: data)
     }
+}
+
+enum LibrarySort: String, CaseIterable, Identifiable {
+    case newest, oldest, longest, title
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .newest: return "Newest First"
+        case .oldest: return "Oldest First"
+        case .longest: return "Longest First"
+        case .title: return "Title"
+        }
+    }
+}
+
+enum GroqDefaults {
+    static let baseURL = "https://api.groq.com/openai/v1"
+    static let transcriptionModel = "whisper-large-v3-turbo"
+    static let transcriptionModels = ["whisper-large-v3-turbo", "whisper-large-v3"]
+    static let keychainAccount = "groq-transcription"
+    static let consoleURL = URL(string: "https://console.groq.com/keys")!
 }

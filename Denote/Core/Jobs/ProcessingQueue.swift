@@ -14,6 +14,8 @@ struct ProcessingJob: Codable, Equatable, Identifiable, Sendable {
     var templateID: String?
     var profileID: UUID?
     var model: String?
+    /// Transcription engine override (raw `TranscriptionEngineKind`); nil uses the Settings choice.
+    var engine: String?
     var createdAt: Date = Date()
     var attempts: Int = 0
 }
@@ -30,7 +32,9 @@ final class ProcessingQueue: ObservableObject {
     private let context: ModelContext
     private let settings: SettingsStore
     private let fileStore: FileStore
-    private let engineProvider: @MainActor () -> TranscriptionEngine
+    private let engineProvider: @MainActor (TranscriptionEngineKind?) -> TranscriptionEngine
+    /// Engine to retry with when the primary engine fails (opt-in cloud fallback). nil = no fallback.
+    var fallbackEngineProvider: @MainActor () -> TranscriptionEngine? = { nil }
     private let clientProvider: @MainActor (AIProfile) throws -> OpenAICompatibleClient
     private var worker: Task<Void, Never>?
     private var currentTask: Task<Void, Never>?
@@ -39,7 +43,7 @@ final class ProcessingQueue: ObservableObject {
     var isAppActive: () -> Bool = { UIApplication.shared.applicationState == .active }
 
     init(storeURL: URL?, context: ModelContext, settings: SettingsStore, fileStore: FileStore,
-         engineProvider: @escaping @MainActor () -> TranscriptionEngine,
+         engineProvider: @escaping @MainActor (TranscriptionEngineKind?) -> TranscriptionEngine,
          clientProvider: @escaping @MainActor (AIProfile) throws -> OpenAICompatibleClient) {
         self.storeURL = storeURL
         self.context = context
@@ -52,13 +56,13 @@ final class ProcessingQueue: ObservableObject {
 
     // MARK: Public API
 
-    func enqueueTranscription(for recording: Recording) {
+    func enqueueTranscription(for recording: Recording, engine: TranscriptionEngineKind? = nil) {
         guard !jobs.contains(where: { $0.recordingID == recording.id && $0.kind == .transcribe }) else { return }
         recording.transcriptionStatus = .queued
         recording.transcriptionError = nil
         recording.transcriptionProgress = 0
         save()
-        append(ProcessingJob(recordingID: recording.id, kind: .transcribe))
+        append(ProcessingJob(recordingID: recording.id, kind: .transcribe, engine: engine?.rawValue))
     }
 
     func enqueueNotes(for recording: Recording, templateID: String?, profileID: UUID?, model: String? = nil) {
@@ -173,40 +177,22 @@ final class ProcessingQueue: ObservableObject {
             fail(recording, "The audio file is missing, so it can't be transcribed.")
             return
         }
-        let engine = engineProvider()
+        let primary = engineProvider(job.engine.flatMap(TranscriptionEngineKind.init(rawValue:)))
         let locale = recording.languageCode.map(Locale.init(identifier:)) ?? settings.transcriptionLocale
         do {
-            switch await engine.availability(for: locale) {
-            case .available: break
-            case .needsDownload:
-                downloadProgress = 0
+            let output: TranscriptionOutput
+            do {
+                output = try await transcribe(recordingID: recordingID, files: files, locale: locale, engine: primary)
+            } catch {
+                if Self.isCancellation(error) || !isAppActive() { throw error }
+                guard job.engine == nil, let fallback = fallbackEngineProvider() else { throw error }
+                // Opt-in cloud fallback: the user chose to upload audio if on-device transcription fails.
+                if let recording = fetch(recordingID) { recording.transcriptionProgress = 0 }
                 do {
-                    try await engine.prepareAssets(for: locale) { value in
-                        Task { @MainActor [weak self] in self?.downloadProgress = value }
-                    }
+                    output = try await transcribe(recordingID: recordingID, files: files, locale: locale, engine: fallback)
                 } catch {
-                    downloadProgress = nil
-                    if Task.isCancelled { throw error }
-                    throw TranscriptionError.unavailable("Apple's speech model for \(locale.identifier) needs to download once before on-device transcription works. Connect to the internet and tap Try Again. (\(error.localizedDescription))")
-                }
-                downloadProgress = nil
-            case .unsupportedLocale(let id):
-                guard let recording = fetch(recordingID) else { return }
-                recording.transcriptionStatus = .unavailable
-                recording.transcriptionError = "On-device transcription doesn't support \(id) on this device. Choose another language in Settings › Transcription, or set up a remote server. Your audio is saved."
-                save()
-                return
-            case .unavailable(let reason):
-                guard let recording = fetch(recordingID) else { return }
-                recording.transcriptionStatus = .unavailable
-                recording.transcriptionError = reason
-                save()
-                return
-            }
-            let output = try await engine.transcribe(TranscriptionInput(files: files, locale: locale)) { value in
-                Task { @MainActor [weak self] in
-                    guard let self, let r = self.fetch(recordingID), r.transcriptionStatus == .running else { return }
-                    r.transcriptionProgress = value
+                    if Self.isCancellation(error) { throw error }
+                    throw TranscriptionError.failed("On-device and \(fallback.name) both failed. \(error.localizedDescription)")
                 }
             }
             guard let recording = fetch(recordingID) else { return }
@@ -216,6 +202,7 @@ final class ProcessingQueue: ObservableObject {
             recording.languageCode = output.localeIdentifier ?? recording.languageCode
             recording.transcriptionStatus = .completed
             recording.transcriptionProgress = 1
+            recording.transcriptionError = nil
             recording.touch()
             save()
             if settings.autoSummarize, settings.aiProcessingEnabled, settings.defaultProfile != nil {
@@ -224,7 +211,7 @@ final class ProcessingQueue: ObservableObject {
         } catch {
             downloadProgress = nil
             guard let recording = fetch(recordingID) else { return }
-            if Task.isCancelled || (error as? TranscriptionError) == .cancelled || error is CancellationError {
+            if Self.isCancellation(error) {
                 if isPaused { return }
                 recording.transcriptionStatus = .notStarted
                 recording.transcriptionError = "Cancelled."
@@ -235,8 +222,44 @@ final class ProcessingQueue: ObservableObject {
                 isPaused = true
                 recording.transcriptionStatus = .queued
                 save()
+            } else if case TranscriptionError.unavailable(let reason) = error {
+                recording.transcriptionStatus = .unavailable
+                recording.transcriptionError = reason
+                save()
             } else {
                 fail(recording, error.localizedDescription)
+            }
+        }
+    }
+
+    private static func isCancellation(_ error: Error) -> Bool {
+        Task.isCancelled || (error as? TranscriptionError) == .cancelled || error is CancellationError
+    }
+
+    private func transcribe(recordingID: UUID, files: [URL], locale: Locale, engine: TranscriptionEngine) async throws -> TranscriptionOutput {
+        switch await engine.availability(for: locale) {
+        case .available: break
+        case .needsDownload:
+            downloadProgress = 0
+            do {
+                try await engine.prepareAssets(for: locale) { value in
+                    Task { @MainActor [weak self] in self?.downloadProgress = value }
+                }
+            } catch {
+                downloadProgress = nil
+                if Task.isCancelled { throw error }
+                throw TranscriptionError.unavailable("Apple's speech model for \(locale.identifier) needs to download once before on-device transcription works. Connect to the internet and tap Try Again, or use Groq in Settings › Transcription. (\(error.localizedDescription))")
+            }
+            downloadProgress = nil
+        case .unsupportedLocale(let id):
+            throw TranscriptionError.unavailable("On-device transcription doesn't support \(id) on this device. Choose another language or switch to Groq in Settings › Transcription. Your audio is saved.")
+        case .unavailable(let reason):
+            throw TranscriptionError.unavailable(reason)
+        }
+        return try await engine.transcribe(TranscriptionInput(files: files, locale: locale)) { value in
+            Task { @MainActor [weak self] in
+                guard let self, let r = self.fetch(recordingID), r.transcriptionStatus == .running else { return }
+                r.transcriptionProgress = value
             }
         }
     }

@@ -30,6 +30,7 @@ struct AppleTranscriptionEngine: TranscriptionEngine {
 
     func prepareAssets(for locale: Locale, progress: @escaping @Sendable (Double) -> Void) async throws {
         guard SpeechTranscriber.isAvailable, let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { return }
+        await Self.reserve(supported)
         let transcriber = SpeechTranscriber(locale: supported, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
             let observer = Task {
@@ -48,10 +49,36 @@ struct AppleTranscriptionEngine: TranscriptionEngine {
 
     func transcribe(_ input: TranscriptionInput, progress: @escaping @Sendable (Double) -> Void) async throws -> TranscriptionOutput {
         if SpeechTranscriber.isAvailable, let supported = await SpeechTranscriber.supportedLocale(equivalentTo: input.locale) {
-            try await prepareAssets(for: supported, progress: { _ in })
-            return try await transcribeWithAnalyzer(input, locale: supported, progress: progress)
+            do {
+                await Self.reserve(supported)
+                try await prepareAssets(for: supported, progress: { _ in })
+                return try await transcribeWithAnalyzer(input, locale: supported, progress: progress)
+            } catch {
+                if Task.isCancelled || (error as? TranscriptionError) == .cancelled { throw TranscriptionError.cancelled }
+                if error as? TranscriptionError == .noSpeechDetected { throw error }
+                // SpeechAnalyzer failed: try the older on-device recognizer before giving up.
+                guard let recognizer = SFSpeechRecognizer(locale: input.locale), recognizer.supportsOnDeviceRecognition else {
+                    throw error
+                }
+                do {
+                    return try await transcribeWithRecognizer(input, progress: progress)
+                } catch {
+                    if (error as? TranscriptionError) == .cancelled { throw error }
+                    throw TranscriptionError.failed("Apple's on-device speech engines couldn't transcribe this audio (\(error.localizedDescription)). Try Groq in Settings › Transcription.")
+                }
+            }
         }
         return try await transcribeWithRecognizer(input, progress: progress)
+    }
+
+    /// Apps must reserve a speech locale before using its assets; reserving an already reserved locale is harmless.
+    static func reserve(_ locale: Locale) async {
+        let reserved = await AssetInventory.reservedLocales
+        guard !reserved.contains(where: { $0.identifier(.bcp47) == locale.identifier(.bcp47) }) else { return }
+        if reserved.count >= AssetInventory.maximumReservedLocales, let oldest = reserved.first {
+            _ = await AssetInventory.release(reservedLocale: oldest)
+        }
+        _ = try? await AssetInventory.reserve(locale: locale)
     }
 
     private func transcribeWithAnalyzer(_ input: TranscriptionInput, locale: Locale,

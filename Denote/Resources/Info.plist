@@ -20,6 +20,19 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>dev.denby.denote</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>denote</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>DenoteGitCommit</key>
 	<string>$(DENOTE_GIT_COMMIT)</string>
 	<key>LSRequiresIPhoneOS</key>

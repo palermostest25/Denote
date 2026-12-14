@@ -205,9 +205,19 @@ struct GenerateNotesSheet: View {
                     Picker("Provider", selection: $profileID) {
                         ForEach(settings.profiles) { Text($0.name).tag(Optional($0.id)) }
                     }
-                    TextField("Model (default: \(settings.profile(id: profileID)?.model ?? "—"))", text: $modelOverride)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
+                    if let profile = settings.profile(id: profileID) {
+                        NavigationLink {
+                            ModelPickerView(cacheKey: profile.id.uuidString, selection: $modelOverride,
+                                            loader: ModelLoader.loader(for: profile, secrets: model.secrets))
+                        } label: {
+                            LabeledContent("Model") {
+                                Text(modelOverride.isEmpty ? "Choose…" : modelOverride)
+                                    .font(.body.monospaced())
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                        }
+                    }
                 } header: {
                     Text("AI Provider")
                 } footer: {
@@ -220,16 +230,21 @@ struct GenerateNotesSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Generate") {
-                        model.queue.enqueueNotes(for: recording, templateID: templateID, profileID: profileID,
-                                                 model: modelOverride.trimmingCharacters(in: .whitespaces))
+                        let chosen = modelOverride.trimmingCharacters(in: .whitespaces)
+                        model.queue.enqueueNotes(for: recording, templateID: templateID, profileID: profileID, model: chosen)
                         dismiss()
                     }
-                    .disabled(settings.profiles.isEmpty)
+                    .fontWeight(.semibold)
+                    .disabled(settings.profiles.isEmpty || modelOverride.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
             .onAppear {
                 templateID = settings.defaultTemplateID
                 profileID = settings.defaultProfile?.id
+                modelOverride = settings.defaultProfile?.model ?? ""
+            }
+            .onChange(of: profileID) { _, id in
+                modelOverride = settings.profile(id: id)?.model ?? ""
             }
         }
     }

@@ -4,6 +4,7 @@ import SwiftUI
 struct TranscriptView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var queue: ProcessingQueue
+    @EnvironmentObject private var settings: SettingsStore
     @Environment(\.modelContext) private var context
     @Bindable var recording: Recording
     @ObservedObject var player: PlaybackController
@@ -117,7 +118,7 @@ struct TranscriptView: View {
                 ProgressView(value: download) { Text("Downloading speech model…") }
             } else if recording.transcriptionStatus == .running {
                 ProgressView(value: recording.transcriptionProgress) {
-                    Text("Transcribing on device… \(Int(recording.transcriptionProgress * 100))%")
+                    Text("Transcribing with \(activeEngineName)… \(Int(recording.transcriptionProgress * 100))%")
                 }
             } else {
                 ProgressView { Text("Waiting to transcribe") }
@@ -142,7 +143,35 @@ struct TranscriptView: View {
         } actions: {
             Button("Try Again") { queue.enqueueTranscription(for: recording) }
                 .buttonStyle(.borderedProminent)
+            engineMenu(title: "Try Another Engine")
             Button("Enter Transcript Manually") { showPaste = true }
+        }
+    }
+
+    private var activeEngineName: String {
+        let kind = queue.activeJob?.engine.flatMap(TranscriptionEngineKind.init(rawValue:)) ?? settings.transcriptionEngine
+        return kind == .appleOnDevice ? "on-device speech" : kind.displayName
+    }
+
+    /// Lets the user pick an engine for just this recording (e.g. Groq when on-device fails).
+    private func engineMenu(title: String) -> some View {
+        Menu(title) {
+            ForEach(TranscriptionEngineKind.allCases) { kind in
+                Button {
+                    queue.enqueueTranscription(for: recording, engine: kind)
+                } label: {
+                    Label(kind.displayName + (kind == settings.transcriptionEngine ? " (default)" : ""), systemImage: kind.symbol)
+                }
+                .disabled(!isConfigured(kind))
+            }
+        }
+    }
+
+    private func isConfigured(_ kind: TranscriptionEngineKind) -> Bool {
+        switch kind {
+        case .appleOnDevice: return true
+        case .groq: return AppModel.hasGroqKey(model.secrets)
+        case .remote: return settings.remoteTranscription.enabled && !settings.remoteTranscription.baseURL.isEmpty
         }
     }
 
@@ -150,11 +179,12 @@ struct TranscriptView: View {
         ContentUnavailableView {
             Label("Not Transcribed", systemImage: "text.alignleft")
         } description: {
-            Text(recording.transcriptionError ?? "Transcribe this recording on device to search it, jump to moments and generate notes.")
+            Text(recording.transcriptionError ?? "Transcribe this recording to search it, jump to moments and generate notes.")
         } actions: {
             Button("Transcribe") { queue.enqueueTranscription(for: recording) }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("transcribeButton")
+            engineMenu(title: "Transcribe With…")
             Button("Enter Transcript Manually") { showPaste = true }
         }
     }

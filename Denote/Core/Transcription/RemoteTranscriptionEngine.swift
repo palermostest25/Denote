@@ -6,11 +6,16 @@ struct RemoteTranscriptionEngine: TranscriptionEngine {
     let profile: RemoteTranscriptionProfile
     let apiKey: String?
     var session: URLSession = AISessionFactory.shared
+    var displayName: String?
+    /// When set, a missing API key makes the engine unavailable with this message.
+    var missingKeyMessage: String?
+    var sleeper: @Sendable (Double) async throws -> Void = { try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }
 
-    var name: String { "Remote (\(profile.model))" }
+    var name: String { displayName ?? "Remote (\(profile.model))" }
 
     func availability(for locale: Locale) async -> EngineAvailability {
         guard profile.enabled else { return .unavailable("Remote transcription is turned off.") }
+        if let missingKeyMessage, (apiKey ?? "").isEmpty { return .unavailable(missingKeyMessage) }
         do {
             _ = try EndpointURL.normalize(profile.baseURL)
             return .available
@@ -23,6 +28,7 @@ struct RemoteTranscriptionEngine: TranscriptionEngine {
 
     func transcribe(_ input: TranscriptionInput, progress: @escaping @Sendable (Double) -> Void) async throws -> TranscriptionOutput {
         guard profile.enabled else { throw TranscriptionError.unavailable("Remote transcription is turned off.") }
+        if let missingKeyMessage, (apiKey ?? "").isEmpty { throw TranscriptionError.unavailable(missingKeyMessage) }
         let base: URL
         do { base = try EndpointURL.normalize(profile.baseURL) } catch {
             throw TranscriptionError.unavailable(error.localizedDescription)
@@ -36,7 +42,7 @@ struct RemoteTranscriptionEngine: TranscriptionEngine {
         for (index, chunk) in chunks.enumerated() {
             try Task.checkCancellation()
             let data = try Data(contentsOf: chunk.url)
-            let response = try await upload(audio: data, filename: chunk.url.lastPathComponent, base: base, language: language)
+            let response = try await uploadWithRetry(audio: data, filename: chunk.url.lastPathComponent, base: base, language: language)
             let parsed = try Self.parse(response)
             if parsed.timed {
                 pieces.append(contentsOf: parsed.segments.map { (chunk.offset + $0.start, chunk.offset + $0.end, $0.text, $0.speaker) })
@@ -51,6 +57,21 @@ struct RemoteTranscriptionEngine: TranscriptionEngine {
         let segments = SegmentBuilder.finalize(pieces)
         guard !segments.isEmpty else { throw TranscriptionError.noSpeechDetected }
         return TranscriptionOutput(segments: segments, engineName: name, localeIdentifier: language, hasTimestamps: allTimed)
+    }
+
+    /// Retries rate limits (honouring Retry-After, e.g. Groq's free tier) and transient server errors.
+    func uploadWithRetry(audio: Data, filename: String, base: URL, language: String?) async throws -> Data {
+        var attempt = 0
+        while true {
+            attempt += 1
+            do {
+                return try await upload(audio: audio, filename: filename, base: base, language: language)
+            } catch let error as RemoteUploadError {
+                guard error.isRetryable, attempt < 5 else { throw TranscriptionError.failed(error.message) }
+                let wait = min(max(error.retryAfter ?? pow(2, Double(attempt)), 1), 60)
+                try await sleeper(wait)
+            }
+        }
     }
 
     func upload(audio: Data, filename: String, base: URL, language: String?) async throws -> Data {
@@ -68,15 +89,22 @@ struct RemoteTranscriptionEngine: TranscriptionEngine {
             guard let http = response as? HTTPURLResponse else { throw TranscriptionError.failed("Not an HTTP response") }
             guard (200..<300).contains(http.statusCode) else {
                 let mapped = OpenAICompatibleClient.httpError(http, body: data)
-                throw TranscriptionError.failed(mapped.localizedDescription)
+                var message = mapped.localizedDescription
+                if http.statusCode == 413 { message = "The audio chunk was too large for the server (HTTP 413). Lower the chunk length." }
+                if http.statusCode == 401 || http.statusCode == 403 { message = "The transcription server rejected the API key (HTTP \(http.statusCode))." }
+                let retryAfter = (http.value(forHTTPHeaderField: "Retry-After")).flatMap(Double.init)
+                throw RemoteUploadError(message: message, isRetryable: http.statusCode == 429 || http.statusCode >= 500,
+                                        retryAfter: retryAfter)
             }
             return data
         } catch let error as TranscriptionError {
             throw error
+        } catch let error as RemoteUploadError {
+            throw error
         } catch {
             let mapped = OpenAICompatibleClient.map(error)
             if mapped == .cancelled { throw TranscriptionError.cancelled }
-            throw TranscriptionError.failed(mapped.localizedDescription)
+            throw RemoteUploadError(message: mapped.localizedDescription, isRetryable: mapped == .timeout, retryAfter: nil)
         }
     }
 
@@ -118,4 +146,10 @@ struct RemoteTranscriptionEngine: TranscriptionEngine {
         guard !text.isEmpty else { throw TranscriptionError.noSpeechDetected }
         return Parsed(segments: [(0, 0, text, nil)], timed: false)
     }
+}
+
+struct RemoteUploadError: Error {
+    var message: String
+    var isRetryable: Bool
+    var retryAfter: Double?
 }

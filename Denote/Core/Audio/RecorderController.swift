@@ -38,6 +38,8 @@ final class RecorderController: ObservableObject {
     @Published private(set) var recordingID: UUID?
     @Published var title: String = ""
     @Published var errorMessage: String?
+    /// Duration of the most recently stopped recording (for the Live Activity's final state).
+    private(set) var lastFinishedDuration: Double?
 
     static let levelHistory = 64
 
@@ -131,6 +133,7 @@ final class RecorderController: ObservableObject {
     func pause() {
         guard state == .recording, let backend else { return }
         backend.pause()
+        elapsed = backend.recordedDuration
         userPaused = true
         state = .paused
         writeJournal()
@@ -176,6 +179,7 @@ final class RecorderController: ObservableObject {
                                          segments: backend.segmentNames, bookmarks: bookmarks,
                                          duration: backend.recordedDuration)
         lastSegments = finished.segments
+        lastFinishedDuration = finished.duration
         writeJournal()
         self.backend = nil
         await onFinish?(finished)

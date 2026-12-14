@@ -3,6 +3,8 @@ import Foundation
 enum TranscriptionEngineKind: String, Codable, CaseIterable, Identifiable, Sendable {
     /// Apple SpeechAnalyzer/SpeechTranscriber (on device), falling back to on-device SFSpeechRecognizer.
     case appleOnDevice
+    /// Groq's hosted Whisper (OpenAI-compatible). Uploads audio; opt-in only.
+    case groq
     /// User-configured OpenAI-compatible /audio/transcriptions endpoint. Uploads audio; opt-in only.
     case remote
 
@@ -10,10 +12,29 @@ enum TranscriptionEngineKind: String, Codable, CaseIterable, Identifiable, Senda
 
     var displayName: String {
         switch self {
-        case .appleOnDevice: return "On-device (Apple)"
-        case .remote: return "Remote server (uploads audio)"
+        case .appleOnDevice: return "On-device"
+        case .groq: return "Groq Whisper"
+        case .remote: return "Custom Whisper server"
         }
     }
+
+    var detail: String {
+        switch self {
+        case .appleOnDevice: return "Private and offline. Uses Apple's speech model on this device."
+        case .groq: return "Very fast and accurate. Uploads audio to Groq. Needs a free Groq API key."
+        case .remote: return "Any OpenAI-compatible /audio/transcriptions server, e.g. self-hosted faster-whisper."
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .appleOnDevice: return "iphone"
+        case .groq: return "bolt.fill"
+        case .remote: return "server.rack"
+        }
+    }
+
+    var uploadsAudio: Bool { self != .appleOnDevice }
 }
 
 enum EngineAvailability: Equatable, Sendable {

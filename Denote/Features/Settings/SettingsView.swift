@@ -18,6 +18,7 @@ struct SettingsView: View {
             Form {
                 aiSection
                 transcriptionSection
+                recordingSection
                 storageSection
                 privacySection
                 aboutSection
@@ -65,6 +66,21 @@ struct SettingsView: View {
                 LabeledContent("Providers", value: settings.defaultProfile?.name ?? "None")
             }
             .accessibilityIdentifier("providersLink")
+            if let profile = settings.defaultProfile {
+                NavigationLink {
+                    ModelPickerView(cacheKey: profile.id.uuidString,
+                                    selection: Binding(get: { settings.defaultProfile?.model ?? "" },
+                                                       set: { settings.setModel($0, for: profile.id) }),
+                                    loader: ModelLoader.loader(for: profile, secrets: model.secrets))
+                } label: {
+                    LabeledContent("Model") {
+                        Text(profile.model.isEmpty ? "Choose…" : profile.model)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                .accessibilityIdentifier("settingsModelLink")
+            }
             Toggle("Auto-Generate Notes", isOn: $settings.autoSummarize)
                 .disabled(!settings.aiProcessingEnabled || settings.defaultProfile == nil)
             NavigationLink("Note Templates") { TemplatesView() }
@@ -81,12 +97,22 @@ struct SettingsView: View {
             NavigationLink {
                 TranscriptionSettingsView()
             } label: {
-                LabeledContent("Engine & Language", value: settings.transcriptionEngine == .appleOnDevice ? "On-device" : "Remote")
+                LabeledContent("Engine & Language", value: settings.transcriptionEngine.displayName)
             }
         } header: {
             Text("Transcription")
         } footer: {
             Text("On-device transcription is the default and works offline once Apple's speech model is downloaded.")
+        }
+    }
+
+    private var recordingSection: some View {
+        Section {
+            Toggle("Lock Screen & Dynamic Island", isOn: $settings.showLiveActivity)
+        } header: {
+            Text("Recording")
+        } footer: {
+            Text("Shows a live timer with Pause, Bookmark and Stop while recording. Add the Denote Record control to Control Center, the Lock Screen or the Action button (Settings › Action Button › Controls), or use the Start or Stop Recording shortcut.")
         }
     }
 
