@@ -52,13 +52,13 @@ struct ProvidersView: View {
                 }
             } footer: {
                 if settings.profiles.isEmpty {
-                    Text("Add an OpenAI-compatible endpoint such as your CLIProxyAPI or Groq. Denote doesn't include or require any paid AI service.")
+                    Text("Add the chat service that writes your notes and answers questions, such as your CLIProxyAPI server. Groq speech-to-text is set up separately under Settings › Speech-to-Text.")
                 } else if settings.profiles.count > 1 {
                     Text("Notes and Ask use the default provider. Swipe or long-press to change it.")
                 }
             }
-            Section("Add Provider") {
-                ForEach(AIProfile.Preset.allCases) { preset in
+            Section("Add Service") {
+                ForEach(AIProfile.Preset.assistantChoices) { preset in
                     Button {
                         editing = AIProfile(name: preset.displayName, preset: preset, baseURL: preset.suggestedBaseURL, model: "")
                     } label: {
@@ -68,7 +68,7 @@ struct ProvidersView: View {
                 }
             }
         }
-        .navigationTitle("AI Providers")
+        .navigationTitle("AI Assistant")
         .sheet(item: $editing) { profile in
             ProviderEditorView(profile: profile, isNew: !settings.profiles.contains { $0.id == profile.id })
         }
@@ -137,6 +137,11 @@ struct ProviderEditorView: View {
                             .labelStyle(.iconOnly)
                             .foregroundStyle(.secondary)
                             .buttonStyle(.borderless)
+                    }
+                    if let warning = SetupHints.aiWarning(key: apiKey, baseURL: profile.baseURL) {
+                        Label(warning, systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
                     }
                     connectionRow
                 } header: {
@@ -254,7 +259,7 @@ struct ProviderEditorView: View {
 
     private var connectionFooter: String {
         switch profile.preset {
-        case .cliProxyAPI: return "Your CLIProxyAPI address including /v1, e.g. https://proxy.your-tailnet.ts.net/v1, and one of its API keys."
+        case .cliProxyAPI: return "Your CLIProxyAPI address, e.g. https://proxy.your-tailnet.ts.net (/v1 is added for you), and one of the api-keys from its config. Not your Groq key."
         case .groq: return "Create a free key at console.groq.com/keys. Good chat models include llama-3.3-70b-versatile and openai/gpt-oss-120b."
         case .openRouter: return "Create a key at openrouter.ai/keys."
         case .ollama: return "Your Mac or server running Ollama, e.g. http://192.168.1.20:11434/v1."
@@ -264,7 +269,7 @@ struct ProviderEditorView: View {
 
     /// Loader using the unsaved values in this form.
     private var currentLoader: (() async throws -> [ModelInfo])? {
-        guard let base = try? EndpointURL.normalize(profile.baseURL) else { return nil }
+        guard let base = try? EndpointURL.normalize(SetupHints.normalizedServerAddress(profile.baseURL)) else { return nil }
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         return ModelLoader.loader(base: base, apiKey: key.isEmpty ? nil : key)
     }
@@ -272,7 +277,7 @@ struct ProviderEditorView: View {
     private func checkConnection() async {
         guard !profile.baseURL.trimmingCharacters(in: .whitespaces).isEmpty else { connection = .idle; return }
         let base: URL
-        do { base = try EndpointURL.normalize(profile.baseURL) } catch {
+        do { base = try EndpointURL.normalize(SetupHints.normalizedServerAddress(profile.baseURL)) } catch {
             connection = .failed(error.localizedDescription)
             return
         }
@@ -312,7 +317,7 @@ struct ProviderEditorView: View {
         chatTest = nil
         defer { testingChat = false }
         do {
-            let base = try EndpointURL.normalize(profile.baseURL)
+            let base = try EndpointURL.normalize(SetupHints.normalizedServerAddress(profile.baseURL))
             let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
             let client = OpenAICompatibleClient(baseURL: base, apiKey: key.isEmpty ? nil : key,
                                                 timeout: min(profile.timeoutSeconds, 60), session: AISessionFactory.shared)
@@ -330,6 +335,7 @@ struct ProviderEditorView: View {
     }
 
     private func save() {
+        profile.baseURL = SetupHints.normalizedServerAddress(profile.baseURL)
         do {
             _ = try EndpointURL.normalize(profile.baseURL)
         } catch {

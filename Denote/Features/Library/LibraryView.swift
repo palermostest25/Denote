@@ -80,6 +80,11 @@ struct LibraryView: View {
                     .accessibilityIdentifier("settingsButton")
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
+                if settings.isAIReady {
+                    Button("Ask", systemImage: "sparkles") { showLibraryChat = true }
+                        .keyboardShortcut("k", modifiers: .command)
+                        .accessibilityLabel("Ask across recordings")
+                }
                 Menu {
                     Picker("Show", selection: $filter) {
                         Label("All Recordings", systemImage: "tray.full").tag(LibraryFilter.all)
@@ -95,7 +100,7 @@ struct LibraryView: View {
                     Button("New Folder…", systemImage: "folder.badge.plus") { showNewFolder = true }
                     Button("Import Audio…", systemImage: "square.and.arrow.down") { showImporter = true }
                     Button("Ask Across Recordings…", systemImage: "sparkles") { showLibraryChat = true }
-                        .disabled(!settings.aiProcessingEnabled || settings.defaultProfile == nil)
+                        .disabled(!settings.isAIReady)
                 } label: {
                     Label("Filter", systemImage: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                 }

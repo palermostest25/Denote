@@ -12,6 +12,7 @@ struct TranscriptView: View {
     @State private var editing: TranscriptSegment?
     @State private var showPaste = false
     @State private var confirmRevert = false
+    @State private var showSetup = false
 
     var body: some View {
         Group {
@@ -141,11 +142,18 @@ struct TranscriptView: View {
         } description: {
             Text(recording.transcriptionError ?? "Something went wrong. Your audio is safe.")
         } actions: {
-            Button("Try Again") { queue.enqueueTranscription(for: recording) }
-                .buttonStyle(.borderedProminent)
+            if !AppModel.hasGroqKey(model.secrets) {
+                Button("Set Up Groq (Free, Recommended)") { showSetup = true }
+                    .buttonStyle(.borderedProminent)
+                Button("Try Again") { queue.enqueueTranscription(for: recording) }
+            } else {
+                Button("Try Again") { queue.enqueueTranscription(for: recording) }
+                    .buttonStyle(.borderedProminent)
+            }
             engineMenu(title: "Try Another Engine")
             Button("Enter Transcript Manually") { showPaste = true }
         }
+        .sheet(isPresented: $showSetup) { SetupAssistantView(isOnboarding: false, start: .speech) }
     }
 
     private var activeEngineName: String {

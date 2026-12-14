@@ -54,7 +54,7 @@ struct RootView: View {
             .presentationDetents([.medium, .large])
         }
         .fullScreenCover(isPresented: Binding(get: { !settings.hasCompletedOnboarding }, set: { _ in })) {
-            OnboardingView()
+            SetupAssistantView(isOnboarding: true)
                 .environmentObject(model)
                 .environmentObject(settings)
         }

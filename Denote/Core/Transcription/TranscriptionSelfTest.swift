@@ -18,15 +18,20 @@ enum TranscriptionSelfTest {
         let started = Date()
         let url = try await makeSample(locale: locale)
         defer { try? FileManager.default.removeItem(at: url) }
+        let output = try await transcribeFile(url, engine: engine, locale: locale)
+        let text = output.segments.map(\.text).joined(separator: " ")
+        return Result(engine: output.engineName, text: text, seconds: Date().timeIntervalSince(started))
+    }
+
+    /// Transcribes one short file, preparing on-device assets first if needed.
+    static func transcribeFile(_ url: URL, engine: TranscriptionEngine, locale: Locale) async throws -> TranscriptionOutput {
         switch await engine.availability(for: locale) {
         case .available: break
         case .needsDownload: try await engine.prepareAssets(for: locale) { _ in }
         case .unsupportedLocale(let id): throw TranscriptionError.unavailable("\(id) isn't supported by \(engine.name).")
         case .unavailable(let reason): throw TranscriptionError.unavailable(reason)
         }
-        let output = try await engine.transcribe(TranscriptionInput(files: [url], locale: locale)) { _ in }
-        let text = output.segments.map(\.text).joined(separator: " ")
-        return Result(engine: output.engineName, text: text, seconds: Date().timeIntervalSince(started))
+        return try await engine.transcribe(TranscriptionInput(files: [url], locale: locale)) { _ in }
     }
 
     /// Writes synthesized speech to a temporary CAF file.

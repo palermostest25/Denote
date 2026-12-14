@@ -18,6 +18,8 @@ struct RecordingDetailView: View {
     @State private var exportingAudio = false
     @State private var confirmDelete = false
     @State private var confirmRetranscribe = false
+    /// The Ask box has focus: collapse the header and player so the conversation has room above the keyboard.
+    @State private var composing = false
     @FocusState private var titleFocused: Bool
 
     init(recording: Recording) {
@@ -43,10 +45,13 @@ struct RecordingDetailView: View {
 
     private var content: some View {
         VStack(spacing: 0) {
-            header
-            PlayerBar(player: player, bookmarks: recording.bookmarks)
-                .padding(.horizontal)
-                .padding(.bottom, 8)
+            if !(composing && tab == .ask) {
+                header
+                PlayerBar(player: player, bookmarks: recording.bookmarks)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
             Picker("Section", selection: $tab) {
                 ForEach(DetailTab.allCases) { Text($0.rawValue).tag($0) }
             }
@@ -59,11 +64,12 @@ struct RecordingDetailView: View {
                 switch tab {
                 case .transcript: TranscriptView(recording: recording, player: player)
                 case .notes: NotesView(recording: recording, player: player)
-                case .ask: ChatView(recording: recording, player: player)
+                case .ask: ChatView(recording: recording, player: player, isComposing: $composing)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .animation(.snappy, value: composing)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent }
         .task(id: recording.audioFiles) {

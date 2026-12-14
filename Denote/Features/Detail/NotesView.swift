@@ -10,6 +10,7 @@ struct NotesView: View {
     @ObservedObject var player: PlaybackController
     @State private var versionIndex: Int?
     @State private var showGenerate = false
+    @State private var showSetup = false
     @State private var editingVersion: NoteVersion?
 
     var body: some View {
@@ -59,17 +60,23 @@ struct NotesView: View {
         } description: {
             if recording.effectiveTranscript.isEmpty {
                 Text("Transcribe the recording first. Notes are generated from the transcript.")
-            } else if !settings.aiProcessingEnabled || settings.defaultProfile == nil {
-                Text("AI notes use your own OpenAI-compatible provider. Turn on AI processing and add a provider in Settings. Only transcript text is sent.")
+            } else if !settings.isAIReady {
+                Text("Notes are written by your AI assistant (e.g. CLIProxyAPI). Connect it once and notes can be created automatically after every recording. Only transcript text is sent.")
             } else {
                 Text(recording.notesError ?? "Generate a summary, key points, decisions and action items from the transcript.")
             }
         } actions: {
-            Button("Generate Notes…") { showGenerate = true }
-                .buttonStyle(.borderedProminent)
-                .disabled(recording.effectiveTranscript.isEmpty || !settings.aiProcessingEnabled || settings.defaultProfile == nil)
-                .accessibilityIdentifier("generateNotesButton")
+            if !recording.effectiveTranscript.isEmpty && !settings.isAIReady {
+                Button("Set Up AI Assistant") { showSetup = true }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Button("Generate Notes…") { showGenerate = true }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(recording.effectiveTranscript.isEmpty || !settings.isAIReady)
+                    .accessibilityIdentifier("generateNotesButton")
+            }
         }
+        .sheet(isPresented: $showSetup) { SetupAssistantView(isOnboarding: false, start: .assistant) }
     }
 
     private func notesContent(_ version: NoteVersion) -> some View {

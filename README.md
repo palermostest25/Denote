@@ -42,7 +42,7 @@ Denote records meetings, lectures, interviews and ideas with one tap. Audio stay
 1. Open the latest [release](../../releases/latest) and download **`Denote.ipa`**. A private repo needs you to be signed in to GitHub. Check it against `Denote.ipa.sha256` if you like.
 2. Save it to the **Files** app.
 3. In **Feather**, import `Denote.ipa`. Sign it with **your own valid certificate and provisioning profile**, then install it.
-4. Open Denote. You can skip setup. The microphone permission prompt appears the first time you record.
+4. Open Denote and follow the **Setup Assistant** (about two minutes). The microphone permission prompt appears the first time you record.
 
 Notes:
 - The IPA is **unsigned on purpose** and can't be installed directly. Installing still needs a valid signing certificate and profile for your device, and Denote does not bypass iOS code signing.
@@ -50,28 +50,39 @@ Notes:
 - Denote needs no special entitlements: no app groups, push or iCloud. It includes one WidgetKit extension (`dev.denby.denote.widgets`) for the Live Activity, Dynamic Island, widget and Control Center control. Feather signs it together with the app; your provisioning profile must cover that bundle ID (wildcard profiles do). If your profile can't, Feather's *Remove extensions* option installs Denote without them and everything else still works. If your profile limits Keychain access, Denote tells you that API keys can't be saved.
 - **Updating:** sign the new IPA with the **same certificate/identity** and the same bundle ID (`dev.denby.denote`). iOS then keeps the app's data. **Export a backup first** (Settings › Storage & Backup), because re-signing with a different identity or reinstalling can erase app data.
 
-## Configure your AI provider
+## Setup (the Setup Assistant does this for you)
 
-Settings › AI Notes & Chat:
+Denote connects **two separate services**. They have different jobs and different keys:
 
-1. Turn on **Enable AI Processing**.
-2. **Providers → Add CLIProxyAPI** (or OpenRouter, Ollama, Custom).
-3. Base URL: for example `https://YOUR-PROXY.example/v1`. Denote normalises the URL: it removes trailing slashes and pasted `/chat/completions` paths, avoids a doubled `/v1`, and keeps custom prefixes such as `/api/v1`.
-4. Enter an API key if your endpoint needs one. It is saved to the Keychain.
-5. The status row turns green (*Connected · N models*) as soon as the URL and key work, and a sensible model is preselected. Tap **Model** to search all models grouped by vendor, or type any ID in the search field and choose *Use "…"*.
-6. Optionally **Send Test Message**. This uses a few tokens.
+| | Speech-to-Text | AI Assistant |
+|---|---|---|
+| Job | Turns audio into words | Writes notes, answers questions |
+| Recommended | **Groq** (free key, `gsk_…`) | **Your CLIProxyAPI** (a key from its config) |
+| Receives | Audio (Groq only) | Transcript text only — never audio |
 
-You can change the model later from Settings, or from the model chip in a recording's Notes and Ask tabs.
+The Setup Assistant runs on first launch and from **Settings › Setup Assistant**. It warns you if a Groq key or address ends up in the AI Assistant step, or another key ends up in the Groq field.
 
-Use HTTPS. A Tailscale HTTPS name works well. Plain `http://` is accepted only for local addresses (`.local`, private IPs, localhost, and Tailscale `100.64/10`), and TLS checks are never disabled. If your model rejects `temperature` or `response_format`, leave them switched off; they are off by default.
-
-### Groq transcription (recommended if on-device fails)
+### 1. Speech-to-Text: Groq (recommended)
 
 1. Create a free key at [console.groq.com/keys](https://console.groq.com/keys).
-2. Settings › Transcription › choose **Groq Whisper**, and paste the key. It is saved to the Keychain immediately.
-3. Tap **Test Transcription**. You should see *Working* and the test sentence.
+2. Paste it in the Speech-to-Text step (or Settings › Speech-to-Text › Groq). It is saved to the Keychain and **tested automatically**: you should see *Working* and the test sentence.
+3. Model: keep **Whisper Large v3 Turbo** (the default). It is fast and accurate. Switch to Large v3 only for heavy accents or very noisy audio.
 
-Or keep **On-device** as the engine, paste the key there, and turn on **Use Groq if On-Device Fails**. Any recording can also be sent to a specific engine from its Transcript tab (*Transcribe With…*).
+On-device transcription is still available if you prefer audio never to leave the phone. With a Groq key saved you can turn on **Use Groq if On-Device Fails**. Recordings that failed earlier can be retried in one tap from the Setup Assistant's last page or Settings › Speech-to-Text.
+
+### 2. AI Assistant: CLIProxyAPI
+
+1. **Server address:** for example `https://proxy.your-tailnet.ts.net`. `/v1` is added for you. Bare local or Tailscale IPs use `http://` automatically.
+2. **API key:** one of the `api-keys` from your CLIProxyAPI config. This is **not** your Groq key.
+3. Denote connects as you type (*Connected · N models*) and picks a sensible model. Tap **Model** to search all models, or type any ID and choose *Use "…"*.
+
+You can switch models later from Settings or from the model chip in Notes and Ask. OpenRouter, Ollama and any OpenAI-compatible server work too. Plain `http://` is accepted only for local addresses (`.local`, private IPs, localhost, Tailscale `100.64/10`), and TLS checks are never disabled.
+
+### 3. Automatic
+
+- **Transcribe automatically:** on by default.
+- **Create notes automatically:** offered once the AI assistant is connected. After each transcription, the transcript is sent to your assistant, and the notes and title are filled in. Choose a **Note style** (meeting, lecture, …).
+- **Ask by voice:** tap the microphone in Ask, speak, then tap stop. The question is transcribed with your speech-to-text engine and sent, and the answer is read aloud. Both behaviours can be switched off in Settings.
 
 ### Optional remote transcription server
 

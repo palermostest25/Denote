@@ -14,6 +14,8 @@ struct TranscriptionSettingsView: View {
     @State private var testing = false
     @State private var testResult: TranscriptionSelfTest.Result?
     @State private var testError: String?
+    @State private var failedCount = 0
+    @State private var retryMessage: String?
 
     var body: some View {
         Form {
@@ -28,15 +30,19 @@ struct TranscriptionSettingsView: View {
             }
             languageSection
             testSection
+            if failedCount > 0 || retryMessage != nil { retrySection }
         }
-        .navigationTitle("Transcription")
+        .navigationTitle("Speech-to-Text")
         .task(id: settings.transcriptionLocaleID) {
             if locales.isEmpty {
                 locales = await AppleTranscriptionEngine.supportedLocales().sorted { $0.identifier < $1.identifier }
             }
             status = await AppleTranscriptionEngine().availability(for: settings.transcriptionLocale)
         }
-        .onAppear(perform: loadKeys)
+        .onAppear {
+            loadKeys()
+            failedCount = model.failedTranscriptions().count
+        }
         .onChange(of: settings.transcriptionEngine) { _, _ in testResult = nil; testError = nil }
     }
 
@@ -72,7 +78,7 @@ struct TranscriptionSettingsView: View {
         } header: {
             Text("Engine")
         } footer: {
-            Text("You can also pick an engine for a single recording from its Transcript tab.")
+            Text("Speech-to-text only turns audio into words. Notes and questions use your AI Assistant (e.g. CLIProxyAPI), set up separately. You can also pick an engine for one recording from its Transcript tab.")
         }
     }
 
@@ -85,6 +91,7 @@ struct TranscriptionSettingsView: View {
                 .disabled(groqKey.trimmingCharacters(in: .whitespaces).isEmpty)
             if settings.cloudFallback || !groqKey.isEmpty {
                 groqKeyField
+                groqKeyWarning
             }
         } header: {
             Text("On-Device")
@@ -126,27 +133,40 @@ struct TranscriptionSettingsView: View {
                 .onSubmit { saveGroqKey() }
                 .onChange(of: groqKey) { _, _ in saveGroqKey() }
                 .accessibilityIdentifier("groqKeyField")
-            if !groqKey.isEmpty {
+            if SetupHints.looksLikeGroqKey(groqKey) {
                 Image(systemName: "checkmark.seal.fill").foregroundStyle(.green).accessibilityLabel("Key saved")
             }
+            Button("Paste", systemImage: "doc.on.clipboard") {
+                if let value = UIPasteboard.general.string { groqKey = SetupHints.trimmed(value) }
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.borderless)
+        }
+    }
+
+    @ViewBuilder
+    private var groqKeyWarning: some View {
+        if let warning = SetupHints.groqKeyWarning(groqKey) {
+            Label(warning, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundStyle(.orange)
         }
     }
 
     private var groqSection: some View {
         Section {
             groqKeyField
+            groqKeyWarning
             Link(destination: GroqDefaults.consoleURL) {
                 Label("Get a free key at console.groq.com", systemImage: "arrow.up.right.square")
             }
             Picker("Model", selection: $settings.groqModel) {
-                Text("Whisper Large v3 Turbo").tag("whisper-large-v3-turbo")
-                Text("Whisper Large v3").tag("whisper-large-v3")
+                Text("Large v3 Turbo (Recommended)").tag("whisper-large-v3-turbo")
+                Text("Large v3 (Most Accurate)").tag("whisper-large-v3")
             }
             if let keyMessage { Text(keyMessage).font(.footnote).foregroundStyle(.red) }
         } header: {
-            Text("Groq")
+            Text("Groq Speech-to-Text")
         } footer: {
-            Text("Turbo is fastest and cheapest; Large v3 is slightly more accurate for accents and noisy audio. Audio is uploaded to Groq in 8-minute parts with timestamps. When Groq's free tier rate-limits a request, Denote waits and retries automatically.")
+            Text("Use Turbo — it’s fast and accurate for almost everything. Switch to Large v3 only for heavy accents or noisy audio. This key is only for transcription; it isn’t your AI assistant. Audio is uploaded in 8-minute parts, and rate limits are retried automatically.")
         }
     }
 
@@ -227,6 +247,23 @@ struct TranscriptionSettingsView: View {
             }
         } footer: {
             Text("Speaks a short sentence with the system voice and transcribes it with the selected engine. Nothing is recorded.")
+        }
+    }
+
+    private var retrySection: some View {
+        Section {
+            if failedCount > 0 {
+                Button("Transcribe \(failedCount) Failed Recording\(failedCount == 1 ? "" : "s") Again", systemImage: "arrow.clockwise") {
+                    let count = model.retryFailedTranscriptions()
+                    failedCount = 0
+                    retryMessage = "Queued \(count) recording\(count == 1 ? "" : "s") with \(settings.transcriptionEngine.displayName)."
+                }
+            }
+            if let retryMessage {
+                Label(retryMessage, systemImage: "checkmark.circle.fill").font(.footnote).foregroundStyle(.green)
+            }
+        } footer: {
+            Text("Retries recordings whose transcription failed earlier, using the engine selected above.")
         }
     }
 
