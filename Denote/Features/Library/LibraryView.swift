@@ -29,35 +29,16 @@ struct LibraryView: View {
     @State private var shareItem: ShareItem?
 
     var body: some View {
+        dialogs(decorated(list))
+    }
+
+    private var list: some View {
         List(selection: $model.selectedRecordingID) {
-            if !model.recoverables.isEmpty {
-                Section("Needs attention") {
-                    ForEach(model.recoverables) { item in
-                        RecoverableRow(item: item) {
-                            Task { await model.recover(item) }
-                        } discard: {
-                            discardCandidate = item
-                        }
-                    }
-                }
-            }
+            recoverableSection
             ForEach(sections, id: \.title) { section in
                 Section(section.title) {
                     ForEach(section.items) { recording in
-                        LibraryRow(recording: recording, isRecordingNow: recording.id == model.recorder.recordingID)
-                            .tag(recording.id)
-                            .swipeActions(edge: .trailing) {
-                                Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = recording }
-                            }
-                            .swipeActions(edge: .leading) {
-                                Button(recording.isFavorite ? "Unfavourite" : "Favourite",
-                                       systemImage: recording.isFavorite ? "star.slash" : "star") {
-                                    recording.isFavorite.toggle()
-                                    try? context.save()
-                                }
-                                .tint(.yellow)
-                            }
-                            .contextMenu { contextMenu(for: recording) }
+                        row(for: recording)
                     }
                 }
             }
@@ -81,6 +62,10 @@ struct LibraryView: View {
                 ContentUnavailableView.search(text: searchText)
             }
         }
+    }
+
+    private func decorated<V: View>(_ content: V) -> some View {
+        content
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Settings", systemImage: "gearshape") { showSettings = true }
@@ -118,6 +103,10 @@ struct LibraryView: View {
             guard case .success(let urls) = result else { return }
             Task { for url in urls { await model.importAudio(from: url) } }
         }
+    }
+
+    private func dialogs<V: View>(_ content: V) -> some View {
+        content
         .alert("Rename Recording", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Title", text: $renameText)
             Button("Save") {
@@ -156,6 +145,40 @@ struct LibraryView: View {
         .sheet(item: $shareItem) { item in
             ShareSheet(items: [item.url])
         }
+    }
+
+
+
+    @ViewBuilder
+    private var recoverableSection: some View {
+        if !model.recoverables.isEmpty {
+            Section("Needs attention") {
+                ForEach(model.recoverables) { item in
+                    RecoverableRow(item: item) {
+                        Task { await model.recover(item) }
+                    } discard: {
+                        discardCandidate = item
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(for recording: Recording) -> some View {
+        LibraryRow(recording: recording, isRecordingNow: recording.id == model.recorder.recordingID)
+            .tag(recording.id)
+            .swipeActions(edge: .trailing) {
+                Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = recording }
+            }
+            .swipeActions(edge: .leading) {
+                Button(recording.isFavorite ? "Unfavourite" : "Favourite",
+                       systemImage: recording.isFavorite ? "star.slash" : "star") {
+                    recording.isFavorite.toggle()
+                    try? context.save()
+                }
+                .tint(.yellow)
+            }
+            .contextMenu { contextMenu(for: recording) }
     }
 
     // MARK: Filtering
