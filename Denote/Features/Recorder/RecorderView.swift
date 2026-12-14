@@ -55,6 +55,8 @@ struct RecorderView: View {
                 }
             }
             .interactiveDismissDisabled(recorder.state == .finishing)
+            .sensoryFeedback(.start, trigger: recorder.state == .recording)
+            .sensoryFeedback(.success, trigger: recorder.state == .finishing)
         }
         .task {
             // One tap from the library starts recording immediately.

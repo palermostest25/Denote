@@ -158,3 +158,24 @@ final class NoteGeneratorTests: XCTestCase {
         XCTAssertEqual(messages.last?.content, "What was decided?")
     }
 }
+
+final class LibraryRetrievalTests: XCTestCase {
+    func testExcerptsKeepRecordingProvenanceAndCitationsValidate() {
+        let a = UUID(), b = UUID()
+        var segsA = Fixtures.segments(40)
+        segsA[10].text = "The physics exam covers thermodynamics and entropy."
+        var segsB = Fixtures.segments(40)
+        segsB[5].text = "Entropy questions will be worth twenty marks."
+        let excerpts = LibraryRetrieval.excerpts(recordings: [(a, "Lecture 1", Date(), segsA), (b, "Lecture 2", Date(), segsB)],
+                                                 query: "What about entropy on the exam?", budget: 1200)
+        XCTAssertTrue(excerpts.contains { $0.recordingID == a && $0.segment.id == 11 })
+        XCTAssertTrue(excerpts.contains { $0.recordingID == b && $0.segment.id == 6 })
+        let rendered = LibraryRetrieval.render(excerpts, dates: [:])
+        XCTAssertTrue(rendered.contains("[R1:S11"))
+        XCTAssertTrue(rendered.contains("## R2: Lecture 2"))
+
+        let valid = Set(excerpts.map { LibraryCitation(recordingNumber: $0.recordingNumber, segmentId: $0.segment.id) })
+        let cited = LibraryRetrieval.citations(in: "Yes [R1:S11], also [R2: S6] and [R9:S1] and [R1:S11]", valid: valid)
+        XCTAssertEqual(cited, [LibraryCitation(recordingNumber: 1, segmentId: 11), LibraryCitation(recordingNumber: 2, segmentId: 6)])
+    }
+}

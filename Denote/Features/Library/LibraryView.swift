@@ -27,6 +27,8 @@ struct LibraryView: View {
     @State private var showNewFolder = false
     @State private var discardCandidate: RecoverableItem?
     @State private var shareItem: ShareItem?
+    @State private var showLibraryChat = false
+    @EnvironmentObject private var settings: SettingsStore
 
     var body: some View {
         dialogs(decorated(list))
@@ -83,6 +85,8 @@ struct LibraryView: View {
                     Divider()
                     Button("New Folder…", systemImage: "folder.badge.plus") { showNewFolder = true }
                     Button("Import Audio…", systemImage: "square.and.arrow.down") { showImporter = true }
+                    Button("Ask Across Recordings…", systemImage: "sparkles") { showLibraryChat = true }
+                        .disabled(!settings.aiProcessingEnabled || settings.defaultProfile == nil)
                 } label: {
                     Label("Filter", systemImage: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
                 }
@@ -144,6 +148,9 @@ struct LibraryView: View {
         }
         .sheet(item: $shareItem) { item in
             ShareSheet(items: [item.url])
+        }
+        .sheet(isPresented: $showLibraryChat) {
+            LibraryChatView()
         }
     }
 
