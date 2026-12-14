@@ -1,0 +1,76 @@
+name: Denote
+options:
+  bundleIdPrefix: dev.denby
+  deploymentTarget:
+    iOS: "26.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: false
+  developmentLanguage: en
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    DENOTE_GIT_COMMIT: "local"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    DEAD_CODE_STRIPPING: YES
+targets:
+  Denote:
+    type: application
+    platform: iOS
+    sources:
+      - path: Denote
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.denby.denote
+        PRODUCT_NAME: Denote
+        INFOPLIST_FILE: Denote/Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: ""
+        DEVELOPMENT_TEAM: ""
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+  DenoteTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: DenoteTests
+    dependencies:
+      - target: Denote
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.denby.denote.tests
+        GENERATE_INFOPLIST_FILE: YES
+  DenoteUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: DenoteUITests
+    dependencies:
+      - target: Denote
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.denby.denote.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Denote
+schemes:
+  Denote:
+    build:
+      targets:
+        Denote: all
+        DenoteTests: [test]
+        DenoteUITests: [test]
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - name: DenoteTests
+        - name: DenoteUITests
+    archive:
+      config: Release
