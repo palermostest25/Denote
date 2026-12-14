@@ -148,6 +148,7 @@ final class NoteGeneratorTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testChatMessagesDelimitTranscriptAndIncludeHistory() {
         let history = [ChatMessage(role: .user, content: "What was decided?")]
         let messages = ChatSession.buildMessages(history: history, segments: Fixtures.segments(4), budget: 10_000)
