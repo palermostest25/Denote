@@ -35,6 +35,8 @@ final class ProcessingQueue: ObservableObject {
     private var worker: Task<Void, Never>?
     private var currentTask: Task<Void, Never>?
     var isPaused = false
+    /// Injectable for tests.
+    var isAppActive: () -> Bool = { UIApplication.shared.applicationState == .active }
 
     init(storeURL: URL?, context: ModelContext, settings: SettingsStore, fileStore: FileStore,
          engineProvider: @escaping @MainActor () -> TranscriptionEngine,
@@ -160,7 +162,8 @@ final class ProcessingQueue: ObservableObject {
     }
 
     private func runTranscription(_ job: ProcessingJob) async {
-        guard let recording = fetch(job.recordingID) else { return }
+        let recordingID = job.recordingID
+        guard let recording = fetch(recordingID) else { return }
         recording.transcriptionStatus = .running
         recording.transcriptionProgress = 0
         recording.transcriptionError = nil
@@ -172,22 +175,29 @@ final class ProcessingQueue: ObservableObject {
         }
         let engine = engineProvider()
         let locale = recording.languageCode.map(Locale.init(identifier:)) ?? settings.transcriptionLocale
-        let recordingID = recording.id
         do {
             switch await engine.availability(for: locale) {
             case .available: break
             case .needsDownload:
                 downloadProgress = 0
-                try await engine.prepareAssets(for: locale) { value in
-                    Task { @MainActor [weak self] in self?.downloadProgress = value }
+                do {
+                    try await engine.prepareAssets(for: locale) { value in
+                        Task { @MainActor [weak self] in self?.downloadProgress = value }
+                    }
+                } catch {
+                    downloadProgress = nil
+                    if Task.isCancelled { throw error }
+                    throw TranscriptionError.unavailable("Apple's speech model for \(locale.identifier) needs to download once before on-device transcription works. Connect to the internet and tap Try Again. (\(error.localizedDescription))")
                 }
                 downloadProgress = nil
             case .unsupportedLocale(let id):
+                guard let recording = fetch(recordingID) else { return }
                 recording.transcriptionStatus = .unavailable
-                recording.transcriptionError = "On-device transcription doesn't support \(id) on this device. Choose another language in Settings, or set up remote transcription. Your audio is saved."
+                recording.transcriptionError = "On-device transcription doesn't support \(id) on this device. Choose another language in Settings › Transcription, or set up a remote server. Your audio is saved."
                 save()
                 return
             case .unavailable(let reason):
+                guard let recording = fetch(recordingID) else { return }
                 recording.transcriptionStatus = .unavailable
                 recording.transcriptionError = reason
                 save()
@@ -199,6 +209,7 @@ final class ProcessingQueue: ObservableObject {
                     r.transcriptionProgress = value
                 }
             }
+            guard let recording = fetch(recordingID) else { return }
             recording.originalTranscript = output.segments
             recording.editedTranscript = nil
             recording.transcriptionEngine = output.engineName
@@ -212,10 +223,17 @@ final class ProcessingQueue: ObservableObject {
             }
         } catch {
             downloadProgress = nil
+            guard let recording = fetch(recordingID) else { return }
             if Task.isCancelled || (error as? TranscriptionError) == .cancelled || error is CancellationError {
                 if isPaused { return }
                 recording.transcriptionStatus = .notStarted
                 recording.transcriptionError = "Cancelled."
+                save()
+            } else if !isAppActive() {
+                // On-device speech can be refused while the app is in the background. Keep the job and
+                // resume it when Denote is next opened instead of reporting a failure.
+                isPaused = true
+                recording.transcriptionStatus = .queued
                 save()
             } else {
                 fail(recording, error.localizedDescription)
@@ -255,6 +273,7 @@ final class ProcessingQueue: ObservableObject {
                                           jsonMode: profile.requestJSONMode)
             }
             let result = try await generator.generate(segments: segments, template: template)
+            guard let recording = fetch(job.recordingID) else { return }
             var versions = recording.noteVersions
             versions.append(NoteVersion(isManualEdit: false, profileName: profile.name, model: profile.model,
                                         templateID: template.id, notes: result.notes, fallbackText: result.fallbackText,
@@ -268,6 +287,7 @@ final class ProcessingQueue: ObservableObject {
             recording.touch()
             save()
         } catch {
+            guard let recording = fetch(job.recordingID) else { return }
             if Task.isCancelled || (error as? AIClientError) == .cancelled {
                 if isPaused { return }
                 recording.notesStatus = recording.noteVersions.isEmpty ? .notStarted : .completed

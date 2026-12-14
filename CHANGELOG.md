@@ -2,6 +2,25 @@
 
 All notable changes to Denote are documented here. Versions follow semantic versioning.
 
+## [0.2.0] - 2026-12-14
+
+Recommended first install.
+
+### Added
+- **Ask your library:** questions across all transcribed recordings (or one folder). Relevant excerpts are found on the device and only those are sent, after an explicit acknowledgement. Citations such as `[R2:S14]` are checked and link to the recording.
+- Haptic feedback when recording starts and stops; a "Recording in progress" screen if you open a recording that is still being captured.
+
+### Fixed / hardened
+- Recording UI no longer re-renders the whole app 20× per second (smoother, less battery).
+- Stopping returns immediately; merging segments into one M4A happens in the background, and transcription starts after it.
+- Playback can never reconfigure or deactivate the audio session while a recording is running.
+- Recording stops and saves automatically before storage runs out; a low-storage warning shows during recording.
+- The audio tap follows the hardware input format, avoiding crashes when switching between Bluetooth and the built-in mic.
+- Deleting a recording (including during transcription or chat) can no longer crash.
+- If on-device transcription is refused while Denote is in the background, the job stays queued and resumes when the app is opened, instead of failing.
+- Clear guidance when Apple's speech model must be downloaded first (needs internet once).
+- The first-recording consent notice no longer occasionally stops the recorder from opening.
+
 ## [0.1.0] - 2026-12-14
 
 First release. Unsigned IPA for signing and installing with Feather.

@@ -86,6 +86,7 @@ final class ChatSession: ObservableObject {
     }
 
     private func append(_ message: ChatMessage, to recording: Recording, context: ModelContext) {
+        guard !recording.isDeleted, recording.modelContext != nil else { return }
         var messages = recording.chatMessages
         messages.append(message)
         recording.chatMessages = messages
@@ -177,6 +178,7 @@ struct ChatView: View {
             }
             .padding()
         }
+        .onDisappear { session.cancel() }
         .sheet(item: $shareItem) { ShareSheet(items: [$0.url]) }
         .confirmationDialog("Clear this conversation?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Clear", role: .destructive) {

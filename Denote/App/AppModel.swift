@@ -140,12 +140,22 @@ final class AppModel: ObservableObject {
         recording.audioFiles = finished.segments
         recording.duration = finished.duration
         recording.captureState = .complete
+        if settings.autoTranscribe { recording.transcriptionStatus = .queued }
         recording.touch()
         try? context.save()
-        await consolidateAudio(for: recording, segments: finished.segments)
-        markJournalFinished(recording)
-        if settings.autoTranscribe { queue.enqueueTranscription(for: recording) }
         selectedRecordingID = recording.id
+        // Merge in the background so the recorder closes immediately; transcription starts after.
+        let id = recording.id
+        Task { @MainActor in
+            guard let recording = self.fetch(id) else { return }
+            await self.consolidateAudio(for: recording, segments: finished.segments)
+            guard let recording = self.fetch(id) else { return }
+            self.markJournalFinished(recording)
+            if self.settings.autoTranscribe {
+                recording.transcriptionStatus = .notStarted
+                self.queue.enqueueTranscription(for: recording)
+            }
+        }
     }
 
     /// Verifies segments, merges them into one M4A when possible, and only then removes the segments.
@@ -226,10 +236,15 @@ final class AppModel: ObservableObject {
         guard recording.id != recorder.recordingID else { return }
         queue.cancel(recordingID: recording.id)
         let id = recording.id
-        context.delete(recording)
-        try? context.save()
-        try? fileStore.deleteRecording(id: id)
+        // Leave the screen first so no view reads the object after it is deleted.
         if selectedRecordingID == id { selectedRecordingID = nil }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard let target = self.fetch(id) else { return }
+            self.context.delete(target)
+            try? self.context.save()
+            try? self.fileStore.deleteRecording(id: id)
+        }
     }
 
     func importAudio(from url: URL) async {

@@ -4,7 +4,6 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var settings: SettingsStore
-    @EnvironmentObject private var recorder: RecorderController
     @State private var showSettings = false
     @State private var showConsent = false
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
@@ -28,14 +27,14 @@ struct RootView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if recorder.state.isActive && !model.showRecorder {
+            if !model.showRecorder {
                 RecordingIndicatorBar { model.showRecorder = true }
             }
         }
         .fullScreenCover(isPresented: $model.showRecorder) {
             RecorderView()
                 .environmentObject(model)
-                .environmentObject(recorder)
+                .environmentObject(model.recorder)
                 .environmentObject(settings)
         }
         .sheet(isPresented: $showSettings) {
@@ -44,11 +43,13 @@ struct RootView: View {
                 .environmentObject(settings)
                 .environmentObject(model.queue)
         }
-        .sheet(isPresented: $showConsent) {
+        .sheet(isPresented: $showConsent, onDismiss: {
+            // Present the recorder only after the sheet has fully dismissed (two modals can't overlap).
+            if settings.hasSeenConsentNotice { model.showRecorder = true }
+        }) {
             ConsentNoticeView {
                 settings.hasSeenConsentNotice = true
                 showConsent = false
-                model.showRecorder = true
             }
             .presentationDetents([.medium, .large])
         }
@@ -99,7 +100,7 @@ struct RootView: View {
     }
 
     private func beginRecordingFlow() {
-        if recorder.state.isActive {
+        if model.recorder.state.isActive {
             model.showRecorder = true
         } else if !settings.hasSeenConsentNotice {
             showConsent = true
@@ -114,6 +115,12 @@ struct RecordingIndicatorBar: View {
     let action: () -> Void
 
     var body: some View {
+        if recorder.state.isActive {
+            bar
+        }
+    }
+
+    private var bar: some View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Circle().fill(.red).frame(width: 10, height: 10)

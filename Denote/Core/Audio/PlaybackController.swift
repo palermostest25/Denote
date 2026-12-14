@@ -20,8 +20,15 @@ final class PlaybackController: ObservableObject {
     private let session: AudioSessionControlling
     private var loadedFiles: [URL] = []
 
-    init(session: AudioSessionControlling) {
+    private let isRecording: () -> Bool
+
+    init(session: AudioSessionControlling, isRecording: @escaping () -> Bool = { false }) {
         self.session = session
+        self.isRecording = isRecording
+    }
+
+    private func deactivateIfIdle() {
+        if !isRecording() { session.deactivate() }
     }
 
     func load(urls: [URL]) async {
@@ -47,7 +54,7 @@ final class PlaybackController: ObservableObject {
             endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in
                 Task { @MainActor in
                     self?.isPlaying = false
-                    self?.session.deactivate()
+                    self?.deactivateIfIdle()
                 }
             }
             isReady = true
@@ -62,7 +69,8 @@ final class PlaybackController: ObservableObject {
 
     func play() {
         guard let player else { return }
-        try? session.activateForPlayback()
+        // While recording, keep the record session (it already allows playback).
+        if !isRecording() { try? session.activateForPlayback() }
         if duration > 0, currentTime >= duration - 0.05 { seek(to: 0) }
         player.playImmediately(atRate: rate)
         isPlaying = true
@@ -85,7 +93,7 @@ final class PlaybackController: ObservableObject {
 
     func stop() {
         pause()
-        session.deactivate()
+        if isPlaying == false { deactivateIfIdle() }
     }
 
     func teardown() {

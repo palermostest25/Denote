@@ -151,12 +151,26 @@ final class ProcessingQueueTests: XCTestCase {
 
     func makeQueue(client: OpenAICompatibleClient? = nil) -> ProcessingQueue {
         let engine = self.engine!
-        return ProcessingQueue(storeURL: jobsURL, context: container.mainContext, settings: settings, fileStore: store,
+        let queue = ProcessingQueue(storeURL: jobsURL, context: container.mainContext, settings: settings, fileStore: store,
                                engineProvider: { engine },
                                clientProvider: { _ in
                                    guard let client else { throw AIClientError.notConfigured("none") }
                                    return client
                                })
+        queue.isAppActive = { true }
+        return queue
+    }
+
+    func testBackgroundFailureStaysQueuedForNextLaunch() async throws {
+        engine.failure = .failed("background refused")
+        let r = try insertRecording()
+        let queue = makeQueue()
+        queue.isAppActive = { false }
+        queue.enqueueTranscription(for: r)
+        try await Task.sleep(nanoseconds: 600_000_000)
+        XCTAssertEqual(r.transcriptionStatus, .queued)
+        XCTAssertEqual(queue.jobs.count, 1, "job is kept to resume when the app is active again")
+        engine.failure = nil
     }
 
     func insertRecording(withAudio: Bool = true) throws -> Recording {

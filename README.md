@@ -21,7 +21,7 @@ Denote records meetings, lectures, interviews and ideas with one tap. Audio stay
 | Transcription | On-device by default: Apple SpeechAnalyzer / SpeechTranscriber (iOS 26) with speech-model download through AssetInventory. Falls back to `SFSpeechRecognizer` only when `requiresOnDeviceRecognition` is supported, and **never** uses Apple's server recognition. Shows progress, cancel and retry, and keeps a persistent queue that resumes after the app relaunches. Timestamped segments, transcript search, per-segment editing, and manual speaker labels. The original transcript is kept separately from your edits. |
 | Remote transcription (opt-in) | Any OpenAI-compatible `POST /audio/transcriptions` server, such as self-hosted faster-whisper or WhisperX. Audio is uploaded in chunks with timing offsets. Speaker labels are kept when the server returns them, and text-only responses never get invented timestamps. |
 | AI notes | Five templates (meeting, lecture, interview, brainstorm, memo) plus your own. Notes include a title, summary, key points, decisions, action items with source-segment links, and open questions. Long transcripts are split into parts, summarised, and merged hierarchically, with coverage shown, so nothing is silently cut off. Every generation and every manual edit becomes a new version. |
-| AI chat | Questions about a single recording. Relevant transcript segments are found locally and sent as excerpts. Answers stream in, and you can cancel or retry. Citations such as `[S12]` are checked against real segment IDs and link to the audio. |
+| AI chat | Questions about a single recording, or across your whole library or a folder (*Library menu › Ask Across Recordings*, with an explicit disclosure before any excerpts are sent). Relevant transcript segments are found locally and sent as excerpts. Answers stream in, and you can cancel or retry. Citations such as `[S12]` are checked against real segment IDs and link to the audio. |
 | Providers | Multiple profiles with presets: CLIProxyAPI, OpenRouter, Ollama and custom. `GET /models` discovery or a typed model ID, a connection test, and an optional test message (flagged because it spends tokens). Keys are stored in the Keychain only. Includes a per-generation model override, and context-budget, timeout, streaming, JSON-mode and temperature settings. |
 | Export & backup | Notes and transcript as Markdown, transcript as text, SRT subtitles, M4A audio, and the chat as Markdown. A full `.denotebackup` archive (audio and metadata, **no credentials**) and restore from it. |
 | Shortcuts | App Intents: *Start Recording*, *Open Recorder*, *Open Latest Recording*. You can assign them to the Action Button through the Shortcuts app. |
@@ -131,7 +131,7 @@ To cut a release: update `CHANGELOG.md`, then `git tag v0.1.1 && git push origin
 | | Status |
 |---|---|
 | Compiles for iOS Simulator and arm64 device (Release) | CI |
-| 77 tests (CI run: 76 passed, 1 skipped — Keychain round-trip needs a signed build). Unit tests: persistence and relaunch, recorder state machine and interruptions (mocked), queue resume and failure, URL normalisation, client auth/404/429/5xx/malformed/streaming/cancel, SSE parsing, chunk coverage, notes parsing, citations, backup round trip and path safety, exports, redaction, Keychain | CI (simulator) |
+| 79 tests (CI: 78 passed, 1 skipped — Keychain round-trip needs a signed build). Unit tests: persistence and relaunch, recorder state machine and interruptions (mocked), queue resume and failure, URL normalisation, client auth/404/429/5xx/malformed/streaming/cancel, SSE parsing, chunk coverage, notes parsing, citations, backup round trip and path safety, exports, redaction, Keychain | CI (simulator) |
 | UI smoke tests: onboarding skip, empty library, settings and AI-off default | CI (simulator) |
 | Real microphone capture, lock-screen recording, phone-call interruptions, Apple speech models, Feather signing and install, Shortcuts and Action Button | **Pending: owner's device test (checklist below)** |
 
@@ -150,7 +150,7 @@ To cut a release: update `CHANGELOG.md`, then `git tag v0.1.1 && git push origin
 - Speech-model availability and supported languages depend on the device and iOS version; Denote checks at runtime and doesn't assume.
 - Background transcription uses only the limited background time iOS grants. Unfinished jobs resume the next time Denote is opened. Recording stops if iOS terminates the app or you force-quit it; the audio up to that point is kept, minus the segment in progress.
 - The on-device `SFSpeechRecognizer` fallback splits audio into roughly 50 s pieces, so words at piece boundaries may be imperfect. SpeechAnalyzer, the default on iOS 26, has no such split for merged recordings.
-- No Live Activity yet; it would need a widget extension, which complicates sideload signing. Library-wide chat and embeddings are not implemented yet.
+- No Live Activity yet; it would need a widget extension, which complicates sideload signing. Library-wide search uses local keyword retrieval, not embeddings.
 - Speaker diarization comes only from a remote engine that returns speakers; you can always label speakers manually.
 
 ## Troubleshooting

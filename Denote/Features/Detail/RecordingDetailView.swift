@@ -22,10 +22,26 @@ struct RecordingDetailView: View {
 
     init(recording: Recording) {
         self.recording = recording
-        _player = StateObject(wrappedValue: PlaybackController(session: AppModel.shared.audioSession))
+        _player = StateObject(wrappedValue: PlaybackController(session: AppModel.shared.audioSession,
+                                                                isRecording: { AppModel.shared.recorder.state.isActive }))
     }
 
     var body: some View {
+        if recording.captureState == .recording && recording.id == model.recorder.recordingID {
+            ContentUnavailableView {
+                Label("Recording in Progress", systemImage: "record.circle")
+            } description: {
+                Text("This recording is still being captured. Stop it to play, transcribe and summarize.")
+            } actions: {
+                Button("Open Recorder") { model.showRecorder = true }
+                    .buttonStyle(.borderedProminent)
+            }
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         VStack(spacing: 0) {
             header
             PlayerBar(player: player, bookmarks: recording.bookmarks)
@@ -69,7 +85,7 @@ struct RecordingDetailView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
-            TextField("Title", text: $recording.title, axis: .vertical)
+            TextField("Title", text: $recording.title)
                 .font(.title2.bold())
                 .focused($titleFocused)
                 .submitLabel(.done)

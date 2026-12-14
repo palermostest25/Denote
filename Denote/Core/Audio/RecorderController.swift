@@ -271,14 +271,31 @@ final class RecorderController: ObservableObject {
         timer = nil
     }
 
+    private var ticks = 0
+
     func tick() {
         guard let backend else { return }
+        ticks += 1
+        if ticks % 200 == 0 { checkStorage() } // every ~10 s
         elapsed = backend.recordedDuration
         let level: Float = state == .recording ? backend.currentLevel : 0
         var next = levels
         next.removeFirst()
         next.append(level)
         levels = next
+    }
+
+    /// Stops safely before the disk is full, keeping everything recorded so far.
+    func checkStorage() {
+        guard state == .recording || state == .paused, let available = fileStore.availableCapacity() else { return }
+        if available < FileStore.minimumToRecord / 2 {
+            Task {
+                await stop()
+                errorMessage = "Storage is almost full, so the recording was stopped and saved."
+            }
+        } else if available < FileStore.warningThreshold {
+            storageWarning = "Storage is low (\(ByteCountFormatter.string(fromByteCount: available, countStyle: .file)) free)."
+        }
     }
 
     static func defaultTitle(for date: Date) -> String {

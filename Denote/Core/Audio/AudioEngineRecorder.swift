@@ -140,7 +140,8 @@ final class AudioEngineRecorder: RecordingBackend, @unchecked Sendable {
         let format = input.outputFormat(forBus: 0)
         guard format.sampleRate > 0, format.channelCount > 0 else { throw RecordingBackendError.noInput }
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
+        // nil = use the bus's current hardware format, which avoids format-mismatch exceptions after route changes.
+        input.installTap(onBus: 0, bufferSize: 4096, format: nil) { [weak self] buffer, _ in
             self?.process(buffer)
         }
         engine.prepare()
