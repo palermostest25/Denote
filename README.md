@@ -131,7 +131,7 @@ To cut a release: update `CHANGELOG.md`, then `git tag v0.1.1 && git push origin
 | | Status |
 |---|---|
 | Compiles for iOS Simulator and arm64 device (Release) | CI |
-| Unit tests: persistence and relaunch, recorder state machine and interruptions (mocked), queue resume and failure, URL normalisation, client auth/404/429/5xx/malformed/streaming/cancel, SSE parsing, chunk coverage, notes parsing, citations, backup round trip and path safety, exports, redaction, Keychain | CI (simulator) |
+| 77 tests (CI run: 76 passed, 1 skipped — Keychain round-trip needs a signed build). Unit tests: persistence and relaunch, recorder state machine and interruptions (mocked), queue resume and failure, URL normalisation, client auth/404/429/5xx/malformed/streaming/cancel, SSE parsing, chunk coverage, notes parsing, citations, backup round trip and path safety, exports, redaction, Keychain | CI (simulator) |
 | UI smoke tests: onboarding skip, empty library, settings and AI-off default | CI (simulator) |
 | Real microphone capture, lock-screen recording, phone-call interruptions, Apple speech models, Feather signing and install, Shortcuts and Action Button | **Pending: owner's device test (checklist below)** |
 
