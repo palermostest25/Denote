@@ -55,7 +55,7 @@ struct AppleTranscriptionEngine: TranscriptionEngine {
                 return try await transcribeWithAnalyzer(input, locale: supported, progress: progress)
             } catch {
                 if Task.isCancelled || (error as? TranscriptionError) == .cancelled { throw TranscriptionError.cancelled }
-                if error as? TranscriptionError == .noSpeechDetected { throw error }
+                if (error as? TranscriptionError) == .noSpeechDetected { throw error }
                 // SpeechAnalyzer failed: try the older on-device recognizer before giving up.
                 guard let recognizer = SFSpeechRecognizer(locale: input.locale), recognizer.supportsOnDeviceRecognition else {
                     throw error

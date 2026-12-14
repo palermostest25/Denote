@@ -21,7 +21,7 @@ struct ProvidersView: View {
                                 Text(profile.name).foregroundStyle(.primary)
                                 Text(profile.model.isEmpty ? "No model selected" : profile.model)
                                     .font(.caption.monospaced())
-                                    .foregroundStyle(profile.model.isEmpty ? .orange : .secondary)
+                                    .foregroundStyle(profile.model.isEmpty ? Color.orange : Color.secondary)
                                     .lineLimit(1)
                             }
                             Spacer()
