@@ -1,0 +1,17 @@
+# Xcode / build output
+build/
+dist/
+DerivedData/
+*.xcarchive
+*.ipa
+*.xcresult
+xcuserdata/
+*.xcuserstate
+.DS_Store
+# The project is generated from project.yml by XcodeGen (single source of truth)
+Denote.xcodeproj/
+# Never commit secrets
+*.p12
+*.mobileprovision
+*.cer
+.env

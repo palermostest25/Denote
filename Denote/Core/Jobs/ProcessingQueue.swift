@@ -1,0 +1,316 @@
+import Foundation
+import SwiftData
+import UIKit
+
+struct ProcessingJob: Codable, Equatable, Identifiable, Sendable {
+    enum Kind: String, Codable, Sendable {
+        case transcribe
+        case notes
+    }
+
+    var id: UUID = UUID()
+    var recordingID: UUID
+    var kind: Kind
+    var templateID: String?
+    var profileID: UUID?
+    var model: String?
+    var createdAt: Date = Date()
+    var attempts: Int = 0
+}
+
+/// A persisted, sequential job queue. Jobs survive suspension/termination and resume at next launch.
+/// It never retries forever: a job that fails is removed and its recording shows a retryable error.
+@MainActor
+final class ProcessingQueue: ObservableObject {
+    @Published private(set) var jobs: [ProcessingJob] = []
+    @Published private(set) var activeJob: ProcessingJob?
+    @Published private(set) var downloadProgress: Double?
+
+    private let storeURL: URL?
+    private let context: ModelContext
+    private let settings: SettingsStore
+    private let fileStore: FileStore
+    private let engineProvider: @MainActor () -> TranscriptionEngine
+    private let clientProvider: @MainActor (AIProfile) throws -> OpenAICompatibleClient
+    private var worker: Task<Void, Never>?
+    private var currentTask: Task<Void, Never>?
+    var isPaused = false
+
+    init(storeURL: URL?, context: ModelContext, settings: SettingsStore, fileStore: FileStore,
+         engineProvider: @escaping @MainActor () -> TranscriptionEngine,
+         clientProvider: @escaping @MainActor (AIProfile) throws -> OpenAICompatibleClient) {
+        self.storeURL = storeURL
+        self.context = context
+        self.settings = settings
+        self.fileStore = fileStore
+        self.engineProvider = engineProvider
+        self.clientProvider = clientProvider
+        load()
+    }
+
+    // MARK: Public API
+
+    func enqueueTranscription(for recording: Recording) {
+        guard !jobs.contains(where: { $0.recordingID == recording.id && $0.kind == .transcribe }) else { return }
+        recording.transcriptionStatus = .queued
+        recording.transcriptionError = nil
+        recording.transcriptionProgress = 0
+        save()
+        append(ProcessingJob(recordingID: recording.id, kind: .transcribe))
+    }
+
+    func enqueueNotes(for recording: Recording, templateID: String?, profileID: UUID?, model: String? = nil) {
+        guard !jobs.contains(where: { $0.recordingID == recording.id && $0.kind == .notes }) else { return }
+        recording.notesStatus = .queued
+        recording.notesError = nil
+        save()
+        append(ProcessingJob(recordingID: recording.id, kind: .notes, templateID: templateID, profileID: profileID, model: model))
+    }
+
+    func cancel(recordingID: UUID, kind: ProcessingJob.Kind? = nil) {
+        let matches: (ProcessingJob) -> Bool = { $0.recordingID == recordingID && (kind == nil || $0.kind == kind) }
+        if let active = activeJob, matches(active) {
+            currentTask?.cancel()
+        }
+        let removed = jobs.filter(matches)
+        jobs.removeAll(where: matches)
+        persist()
+        for job in removed where job != activeJob {
+            if let recording = fetch(job.recordingID) {
+                if job.kind == .transcribe { recording.transcriptionStatus = .notStarted }
+                else { recording.notesStatus = recording.noteVersions.isEmpty ? .notStarted : .completed }
+            }
+        }
+        save()
+    }
+
+    func isQueued(_ recordingID: UUID, kind: ProcessingJob.Kind) -> Bool {
+        jobs.contains { $0.recordingID == recordingID && $0.kind == kind }
+    }
+
+    /// Reconciles recordings whose status says in-progress but which have no job (e.g. after a crash).
+    func reconcile() {
+        let descriptor = FetchDescriptor<Recording>()
+        guard let all = try? context.fetch(descriptor) else { return }
+        for recording in all {
+            if [.queued, .running].contains(recording.transcriptionStatus), !isQueued(recording.id, kind: .transcribe) {
+                append(ProcessingJob(recordingID: recording.id, kind: .transcribe), start: false)
+                recording.transcriptionStatus = .queued
+            }
+            if [.queued, .running].contains(recording.notesStatus), !isQueued(recording.id, kind: .notes) {
+                recording.notesStatus = recording.noteVersions.isEmpty ? .notStarted : .completed
+            }
+        }
+        save()
+        startIfNeeded()
+    }
+
+    func startIfNeeded() {
+        guard worker == nil, !isPaused, !jobs.isEmpty else { return }
+        worker = Task { [weak self] in
+            await self?.runLoop()
+        }
+    }
+
+    // MARK: Worker
+
+    private func runLoop() async {
+        while let job = jobs.first, !isPaused {
+            activeJob = job
+            var background = UIBackgroundTaskIdentifier.invalid
+            background = UIApplication.shared.beginBackgroundTask(withName: "Denote processing") { [weak self] in
+                // Out of background time: stop cleanly; the job stays queued and resumes next launch.
+                MainActor.assumeIsolated {
+                    self?.isPaused = true
+                    self?.currentTask?.cancel()
+                }
+            }
+            let task = Task { [weak self] in
+                guard let self else { return }
+                switch job.kind {
+                case .transcribe: await self.runTranscription(job)
+                case .notes: await self.runNotes(job)
+                }
+            }
+            currentTask = task
+            await task.value
+            currentTask = nil
+            if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
+            if isPaused {
+                // Expired: keep the job for next launch, mark recording as queued.
+                if let recording = fetch(job.recordingID) {
+                    if job.kind == .transcribe { recording.transcriptionStatus = .queued }
+                    else { recording.notesStatus = .queued }
+                    save()
+                }
+                break
+            }
+            jobs.removeAll { $0.id == job.id }
+            persist()
+            activeJob = nil
+        }
+        activeJob = nil
+        worker = nil
+    }
+
+    /// Called when the app returns to the foreground.
+    func resume() {
+        isPaused = false
+        startIfNeeded()
+    }
+
+    private func runTranscription(_ job: ProcessingJob) async {
+        guard let recording = fetch(job.recordingID) else { return }
+        recording.transcriptionStatus = .running
+        recording.transcriptionProgress = 0
+        recording.transcriptionError = nil
+        save()
+        let files = fileStore.existingAudioURLs(for: recording.id, files: recording.audioFiles)
+        guard !files.isEmpty else {
+            fail(recording, "The audio file is missing, so it can't be transcribed.")
+            return
+        }
+        let engine = engineProvider()
+        let locale = recording.languageCode.map(Locale.init(identifier:)) ?? settings.transcriptionLocale
+        let recordingID = recording.id
+        do {
+            switch await engine.availability(for: locale) {
+            case .available: break
+            case .needsDownload:
+                downloadProgress = 0
+                try await engine.prepareAssets(for: locale) { value in
+                    Task { @MainActor [weak self] in self?.downloadProgress = value }
+                }
+                downloadProgress = nil
+            case .unsupportedLocale(let id):
+                recording.transcriptionStatus = .unavailable
+                recording.transcriptionError = "On-device transcription doesn't support \(id) on this device. Choose another language in Settings, or set up remote transcription. Your audio is saved."
+                save()
+                return
+            case .unavailable(let reason):
+                recording.transcriptionStatus = .unavailable
+                recording.transcriptionError = reason
+                save()
+                return
+            }
+            let output = try await engine.transcribe(TranscriptionInput(files: files, locale: locale)) { value in
+                Task { @MainActor [weak self] in
+                    guard let self, let r = self.fetch(recordingID), r.transcriptionStatus == .running else { return }
+                    r.transcriptionProgress = value
+                }
+            }
+            recording.originalTranscript = output.segments
+            recording.editedTranscript = nil
+            recording.transcriptionEngine = output.engineName
+            recording.languageCode = output.localeIdentifier ?? recording.languageCode
+            recording.transcriptionStatus = .completed
+            recording.transcriptionProgress = 1
+            recording.touch()
+            save()
+            if settings.autoSummarize, settings.aiProcessingEnabled, settings.defaultProfile != nil {
+                enqueueNotes(for: recording, templateID: nil, profileID: nil)
+            }
+        } catch {
+            downloadProgress = nil
+            if Task.isCancelled || (error as? TranscriptionError) == .cancelled || error is CancellationError {
+                if isPaused { return }
+                recording.transcriptionStatus = .notStarted
+                recording.transcriptionError = "Cancelled."
+                save()
+            } else {
+                fail(recording, error.localizedDescription)
+            }
+        }
+    }
+
+    private func runNotes(_ job: ProcessingJob) async {
+        guard let recording = fetch(job.recordingID) else { return }
+        guard settings.aiProcessingEnabled else {
+            recording.notesStatus = .failed
+            recording.notesError = "AI processing is turned off in Settings."
+            save()
+            return
+        }
+        guard var profile = settings.profile(id: job.profileID) else {
+            recording.notesStatus = .failed
+            recording.notesError = "Add an AI provider in Settings first."
+            save()
+            return
+        }
+        if let model = job.model, !model.isEmpty { profile.model = model }
+        let segments = recording.effectiveTranscript
+        guard !segments.isEmpty else {
+            recording.notesStatus = .failed
+            recording.notesError = "Transcribe the recording before generating notes."
+            save()
+            return
+        }
+        recording.notesStatus = .running
+        save()
+        let template = settings.template(id: job.templateID)
+        do {
+            let client = try clientProvider(profile)
+            let generator = NoteGenerator(budgetChars: profile.contextBudgetChars) { messages in
+                try await client.complete(model: profile.model, messages: messages, temperature: profile.temperature,
+                                          jsonMode: profile.requestJSONMode)
+            }
+            let result = try await generator.generate(segments: segments, template: template)
+            var versions = recording.noteVersions
+            versions.append(NoteVersion(isManualEdit: false, profileName: profile.name, model: profile.model,
+                                        templateID: template.id, notes: result.notes, fallbackText: result.fallbackText,
+                                        coverage: result.coverage))
+            recording.noteVersions = versions
+            if let title = result.notes?.title, !title.isEmpty, recording.title.hasPrefix("Recording – ") {
+                recording.title = title
+            }
+            recording.notesStatus = .completed
+            recording.notesError = result.failure.map { "Partial notes: \($0)" }
+            recording.touch()
+            save()
+        } catch {
+            if Task.isCancelled || (error as? AIClientError) == .cancelled {
+                if isPaused { return }
+                recording.notesStatus = recording.noteVersions.isEmpty ? .notStarted : .completed
+                recording.notesError = "Cancelled."
+            } else {
+                recording.notesStatus = .failed
+                recording.notesError = error.localizedDescription
+            }
+            save()
+        }
+    }
+
+    private func fail(_ recording: Recording, _ message: String) {
+        recording.transcriptionStatus = .failed
+        recording.transcriptionError = message
+        save()
+    }
+
+    // MARK: Persistence
+
+    private func append(_ job: ProcessingJob, start: Bool = true) {
+        jobs.append(job)
+        persist()
+        if start { startIfNeeded() }
+    }
+
+    private func fetch(_ id: UUID) -> Recording? {
+        var descriptor = FetchDescriptor<Recording>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        return try? context.fetch(descriptor).first
+    }
+
+    private func save() {
+        try? context.save()
+    }
+
+    private func load() {
+        guard let storeURL, let data = try? Data(contentsOf: storeURL) else { return }
+        jobs = (try? JSONDecoder().decode([ProcessingJob].self, from: data)) ?? []
+    }
+
+    private func persist() {
+        guard let storeURL, let data = try? JSONEncoder().encode(jobs) else { return }
+        try? FileStore.writeAtomically(data, to: storeURL)
+    }
+}
