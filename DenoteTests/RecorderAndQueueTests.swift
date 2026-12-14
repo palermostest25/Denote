@@ -152,7 +152,7 @@ final class ProcessingQueueTests: XCTestCase {
     func makeQueue(client: OpenAICompatibleClient? = nil) -> ProcessingQueue {
         let engine = self.engine!
         let queue = ProcessingQueue(storeURL: jobsURL, context: container.mainContext, settings: settings, fileStore: store,
-                               engineProvider: { engine },
+                               engineProvider: { _ in engine },
                                clientProvider: { _ in
                                    guard let client else { throw AIClientError.notConfigured("none") }
                                    return client
@@ -211,6 +211,38 @@ final class ProcessingQueueTests: XCTestCase {
         XCTAssertEqual(r.transcriptionStatus, .failed)
         XCTAssertTrue(r.transcriptionError?.contains("synthetic failure") ?? false)
         XCTAssertTrue(queue.jobs.isEmpty, "failed jobs must not loop forever")
+    }
+
+    func testFallbackEngineIsUsedWhenPrimaryFails() async throws {
+        engine.failure = .failed("on-device refused")
+        let r = try insertRecording()
+        let queue = makeQueue()
+        queue.fallbackEngineProvider = { MockTranscriptionEngine(name: "Groq (mock)") }
+        queue.enqueueTranscription(for: r)
+        await waitUntilIdle(queue)
+        XCTAssertEqual(r.transcriptionStatus, .completed)
+        XCTAssertEqual(r.transcriptionEngine, "Groq (mock)")
+        XCTAssertNil(r.transcriptionError)
+    }
+
+    func testNoFallbackForExplicitEngineChoice() async throws {
+        engine.failure = .failed("chosen engine failed")
+        let r = try insertRecording()
+        let queue = makeQueue()
+        queue.fallbackEngineProvider = { MockTranscriptionEngine(name: "Fallback") }
+        queue.enqueueTranscription(for: r, engine: .groq)
+        await waitUntilIdle(queue)
+        XCTAssertEqual(r.transcriptionStatus, .failed)
+    }
+
+    func testUnavailableEngineIsReportedAsUnavailable() async throws {
+        engine.failure = .unavailable("Add your Groq API key.")
+        let r = try insertRecording()
+        let queue = makeQueue()
+        queue.enqueueTranscription(for: r)
+        await waitUntilIdle(queue)
+        XCTAssertEqual(r.transcriptionStatus, .unavailable)
+        XCTAssertEqual(r.transcriptionError, "Add your Groq API key.")
     }
 
     func testMissingAudioFailsClearly() async throws {

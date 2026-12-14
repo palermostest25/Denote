@@ -37,24 +37,25 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-/// Live level meter drawn as mirrored bars.
+/// Live level meter drawn as mirrored rounded bars (Canvas, so 20 updates a second stay cheap).
 struct WaveformView: View {
     let levels: [Float]
     var color: Color = .accentColor
 
     var body: some View {
-        GeometryReader { geo in
+        Canvas { context, size in
             let count = max(levels.count, 1)
             let spacing: CGFloat = 3
-            let barWidth = max(1, (geo.size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
-            HStack(alignment: .center, spacing: spacing) {
-                ForEach(Array(levels.enumerated()), id: \.offset) { _, level in
-                    Capsule()
-                        .fill(color.opacity(0.35 + 0.65 * Double(level)))
-                        .frame(width: barWidth, height: max(3, geo.size.height * CGFloat(level)))
-                }
+            let barWidth = max(1.5, (size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
+            for (index, level) in levels.enumerated() {
+                let height = max(4, size.height * CGFloat(level))
+                let x = CGFloat(index) * (barWidth + spacing)
+                let rect = CGRect(x: x, y: (size.height - height) / 2, width: barWidth, height: height)
+                // Older samples fade towards the left edge.
+                let age = Double(index) / Double(count)
+                context.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2),
+                             with: .color(color.opacity((0.25 + 0.75 * Double(level)) * (0.35 + 0.65 * age))))
             }
-            .frame(width: geo.size.width, height: geo.size.height)
         }
         .accessibilityHidden(true)
     }

@@ -107,20 +107,48 @@ final class OpenAICompatibleClient: @unchecked Sendable {
     // MARK: Models
 
     func listModels() async throws -> [String] {
+        try await listModelInfos().map(\.id)
+    }
+
+    func listModelInfos() async throws -> [ModelInfo] {
         let request = makeRequest(path: "models", method: "GET", body: nil)
         let data = try await sendWithRetry(request)
-        struct ModelList: Decodable {
-            struct Model: Decodable { let id: String }
-            let data: [Model]?
-            let models: [Model]?
+        return try Self.parseModelList(data)
+    }
+
+    /// Accepts the shapes real servers return: OpenAI `{"data":[{"id":…}]}`, Ollama-style
+    /// `{"models":[{"name":…}]}`, a bare array of objects or strings. Entries without an id are skipped
+    /// rather than failing the whole list.
+    static func parseModelList(_ data: Data) throws -> [ModelInfo] {
+        guard let json = try? JSONSerialization.jsonObject(with: data) else {
+            throw AIClientError.malformedResponse("model list was not JSON")
         }
-        do {
-            let list = try JSONDecoder().decode(ModelList.self, from: data)
-            let ids = (list.data ?? list.models ?? []).map(\.id)
-            return Array(Set(ids)).sorted()
-        } catch {
+        let items: [Any]
+        if let dict = json as? [String: Any] {
+            if let list = dict["data"] as? [Any] { items = list }
+            else if let list = dict["models"] as? [Any] { items = list }
+            else if let nested = dict["data"] as? [String: Any], let list = nested["models"] as? [Any] { items = list }
+            else { throw AIClientError.malformedResponse("model list had no \"data\" array") }
+        } else if let list = json as? [Any] {
+            items = list
+        } else {
             throw AIClientError.malformedResponse("model list was not in the expected format")
         }
+        var seen = Set<String>()
+        var result: [ModelInfo] = []
+        for item in items {
+            var id: String?
+            var owner: String?
+            if let string = item as? String {
+                id = string
+            } else if let object = item as? [String: Any] {
+                id = (object["id"] as? String) ?? (object["name"] as? String) ?? (object["model"] as? String)
+                owner = (object["owned_by"] as? String) ?? (object["provider"] as? String)
+            }
+            guard let raw = id?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty, seen.insert(raw).inserted else { continue }
+            result.append(ModelInfo(id: raw, ownedBy: owner?.isEmpty == true ? nil : owner))
+        }
+        return result.sorted { $0.id.localizedStandardCompare($1.id) == .orderedAscending }
     }
 
     // MARK: Chat

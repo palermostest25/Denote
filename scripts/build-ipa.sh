@@ -77,6 +77,18 @@ plist CFBundleIcons >/dev/null || fail "app icon not declared (CFBundleIcons)"
 [[ -f "$VAPP/Assets.car" ]] || fail "Assets.car (compiled icon/assets) missing"
 [[ "$(plist DTPlatformName)" == "iphoneos" ]] || fail "DTPlatformName is $(plist DTPlatformName) — not a device build"
 
+[[ "$(plist NSSupportsLiveActivities)" == "true" ]] || fail "NSSupportsLiveActivities missing"
+plist CFBundleURLTypes:0:CFBundleURLSchemes:0 | grep -qx denote || fail "denote:// URL scheme missing"
+
+APPEX="$VAPP/PlugIns/DenoteWidgets.appex"
+[[ -d "$APPEX" ]] || fail "DenoteWidgets.appex (Live Activity / widgets) missing"
+xplist() { /usr/libexec/PlistBuddy -c "Print :$1" "$APPEX/Info.plist" 2>/dev/null; }
+[[ "$(xplist CFBundleIdentifier)" == "$BUNDLE_ID.widgets" ]] || fail "extension bundle id is $(xplist CFBundleIdentifier)"
+[[ "$(xplist CFBundleVersion)" == "$BUILD_NUMBER" ]] || fail "extension build number mismatch"
+[[ "$(xplist CFBundleShortVersionString)" == "$VERSION" ]] || fail "extension version mismatch"
+[[ "$(xplist NSExtension:NSExtensionPointIdentifier)" == "com.apple.widgetkit-extension" ]] || fail "extension point is not WidgetKit"
+lipo -archs "$APPEX/$(xplist CFBundleExecutable)" | grep -qw arm64 || fail "extension is not arm64"
+
 EXE="$VAPP/$(plist CFBundleExecutable)"
 file "$EXE" | tee "$BUILD_DIR/file.txt"
 lipo -archs "$EXE" | grep -qw arm64 || fail "executable is not arm64"

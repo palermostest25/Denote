@@ -50,6 +50,8 @@ final class AudioEngineRecorder: RecordingBackend, @unchecked Sendable {
     private var completedDuration: Double = 0
     private var names: [String] = []
     private var writing = false
+    /// True while paused by the user: the input keeps running (not written) so resume works from the background.
+    private var keepInputRunning = false
     private var level: Float = 0
     private var configObserver: NSObjectProtocol?
     private var stopped = false
@@ -86,9 +88,10 @@ final class AudioEngineRecorder: RecordingBackend, @unchecked Sendable {
         observeConfigurationChanges()
     }
 
+    /// Stops writing but keeps the input running, so Denote stays active in the background and can
+    /// resume instantly from the Lock Screen, Dynamic Island or a Shortcut.
     func pause() {
-        lock.lock(); writing = false; lock.unlock()
-        engine.pause()
+        lock.lock(); writing = false; keepInputRunning = true; lock.unlock()
     }
 
     func resume() throws {
@@ -101,6 +104,7 @@ final class AudioEngineRecorder: RecordingBackend, @unchecked Sendable {
     func suspendForInterruption() {
         lock.lock()
         writing = false
+        keepInputRunning = false
         // Close the segment so audio captured so far is durable even if we never resume.
         closeSegmentLocked()
         lock.unlock()
@@ -160,7 +164,7 @@ final class AudioEngineRecorder: RecordingBackend, @unchecked Sendable {
     /// new format and keep recording if we were recording.
     private func handleConfigurationChange() {
         lock.lock()
-        let wasWriting = writing
+        let wasWriting = writing || keepInputRunning
         closeSegmentLocked()
         let isStopped = stopped
         lock.unlock()

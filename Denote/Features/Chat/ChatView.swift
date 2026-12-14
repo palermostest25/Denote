@@ -122,10 +122,20 @@ struct ChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
-                        Text("Answers use only this recording's transcript and are sent to \(settings.defaultProfile?.name ?? "your provider"). AI can be wrong; check the cited moments.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.bottom, 4)
+                        HStack(alignment: .top) {
+                            Text("Answers use only this recording's transcript and are sent to \(settings.defaultProfile?.name ?? "your provider"). AI can be wrong; check the cited moments.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer(minLength: 8)
+                            ModelSwitcherButton()
+                        }
+                        .padding(.bottom, 4)
+                        if recording.chatMessages.isEmpty && !session.isResponding {
+                            SuggestedQuestions(questions: SuggestedQuestions.recording) { question in
+                                input = question
+                                send()
+                            }
+                        }
                         ForEach(recording.chatMessages) { message in
                             MessageBubble(message: message, segments: recording.effectiveTranscript, player: player)
                                 .id(message.id)
@@ -238,5 +248,45 @@ struct MessageBubble: View {
 
     static func render(_ text: String) -> AttributedString {
         (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+    }
+}
+
+/// Tappable starter questions shown in an empty conversation.
+struct SuggestedQuestions: View {
+    static let recording = [
+        "Summarize this in three bullet points",
+        "What decisions were made?",
+        "List every action item with its owner",
+        "What questions were left unanswered?",
+        "What are the most important numbers or dates mentioned?",
+    ]
+    static let library = [
+        "What did I record about this topic?",
+        "Summarize the recurring themes across these recordings",
+        "Which open action items are mentioned?",
+    ]
+
+    let questions: [String]
+    let onPick: (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Try asking").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            ForEach(questions, id: \.self) { question in
+                Button {
+                    onPick(question)
+                } label: {
+                    HStack {
+                        Image(systemName: "sparkle").foregroundStyle(.tint)
+                        Text(question).multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                    }
+                    .font(.subheadline)
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 }

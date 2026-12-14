@@ -2,7 +2,7 @@
 
 **Record. Transcribe. Remember.** A local-first AI voice notebook for iPhone and iPad.
 
-Denote records meetings, lectures, interviews and ideas with one tap. Audio stays on your device and is transcribed on the device. If you choose to, Denote can summarise recordings and answer questions about them using **your own** OpenAI-compatible endpoint (for example CLIProxyAPI, OpenRouter or Ollama). There is no Denote account, server, subscription, analytics or tracking.
+Denote records meetings, lectures, interviews and ideas with one tap. Audio stays on your device and is transcribed on the device, or, if you prefer speed and accuracy, by Groq's hosted Whisper with your own free key. If you choose to, Denote can summarise recordings and answer questions about them using **your own** OpenAI-compatible endpoint (for example CLIProxyAPI, OpenRouter or Ollama). There is no Denote account, server, subscription, analytics or tracking.
 
 - Minimum OS: iOS / iPadOS 26.0 (newer APIs are availability-guarded)
 - Bundle ID: `dev.denby.denote`. Keep it stable across updates.
@@ -14,17 +14,18 @@ Denote records meetings, lectures, interviews and ideas with one tap. Audio stay
 
 | Area | What works |
 |---|---|
-| Recording | One-tap record/stop, pause/resume, bookmarks, live level waveform, elapsed time, input route, storage warning. Keeps recording when the screen locks or you switch apps (active audio session). Handles interruptions such as phone calls, route changes and media-services resets. |
+| Recording | One-tap record/stop, pause/resume, bookmarks, live level waveform, elapsed time, input route, storage warning. **Live Activity on the Lock Screen and Dynamic Island** with a live timer and Pause/Resume, Bookmark and Stop buttons that work without opening the app. A **Control Center / Lock Screen / Action button control**, a Quick Record widget, and iPad keyboard shortcuts (⌘N record, Space pause, ⌘B bookmark, ⌘↩ stop). Keeps recording when the screen locks or you switch apps (active audio session). Handles interruptions such as phone calls, route changes and media-services resets. |
 | Durability | Audio is written as gapless ~60 s AAC segments plus a journal. After a crash or termination you lose at most the segment in progress. On launch Denote offers to recover or discard unfinished or orphaned audio, and never deletes anything without asking. When recording stops, the segments are merged into one M4A, which is checked before the segments are removed. |
-| Library | Search across titles, transcripts and notes. Filter by all, favourites or folder. Date sections, status badges and summary previews. Swipe actions and context menus for rename, favourite, move, export and delete (with confirmation). |
+| Library | Search across titles, transcripts and notes. Filter chips for all, favourites and folders; sort by newest, oldest, longest or title. Date sections, status badges and summary previews. Swipe actions and context menus for rename, favourite, move, export and delete (with confirmation). |
 | Playback | Scrubber, skip ±15 s, speeds from 0.75× to 2×, bookmark jumps, and highlighting of the current transcript segment. |
 | Transcription | On-device by default: Apple SpeechAnalyzer / SpeechTranscriber (iOS 26) with speech-model download through AssetInventory. Falls back to `SFSpeechRecognizer` only when `requiresOnDeviceRecognition` is supported, and **never** uses Apple's server recognition. Shows progress, cancel and retry, and keeps a persistent queue that resumes after the app relaunches. Timestamped segments, transcript search, per-segment editing, and manual speaker labels. The original transcript is kept separately from your edits. |
+| Groq transcription (opt-in) | Paste a free Groq key and choose *Groq Whisper* (large-v3-turbo or large-v3). Audio is uploaded in 8-minute parts with timestamps; rate limits are retried automatically. Optionally use Groq only as a fallback when on-device transcription fails, or pick an engine per recording (*Transcribe With…*). **Test Transcription** in Settings speaks a sentence with the system voice and transcribes it, so you can confirm the engine works and see the exact error if not. |
 | Remote transcription (opt-in) | Any OpenAI-compatible `POST /audio/transcriptions` server, such as self-hosted faster-whisper or WhisperX. Audio is uploaded in chunks with timing offsets. Speaker labels are kept when the server returns them, and text-only responses never get invented timestamps. |
 | AI notes | Five templates (meeting, lecture, interview, brainstorm, memo) plus your own. Notes include a title, summary, key points, decisions, action items with source-segment links, and open questions. Long transcripts are split into parts, summarised, and merged hierarchically, with coverage shown, so nothing is silently cut off. Every generation and every manual edit becomes a new version. |
 | AI chat | Questions about a single recording, or across your whole library or a folder (*Library menu › Ask Across Recordings*, with an explicit disclosure before any excerpts are sent). Relevant transcript segments are found locally and sent as excerpts. Answers stream in, and you can cancel or retry. Citations such as `[S12]` are checked against real segment IDs and link to the audio. |
-| Providers | Multiple profiles with presets: CLIProxyAPI, OpenRouter, Ollama and custom. `GET /models` discovery or a typed model ID, a connection test, and an optional test message (flagged because it spends tokens). Keys are stored in the Keychain only. Includes a per-generation model override, and context-budget, timeout, streaming, JSON-mode and temperature settings. |
+| Providers | Multiple profiles with presets: CLIProxyAPI, Groq, OpenRouter, Ollama and custom. The connection is checked automatically as you type. A searchable model picker groups models by vendor, remembers recent choices, caches the list for offline use and accepts any typed model ID; a quick model switcher sits in Notes and Ask. Optional test message (flagged because it spends tokens). Keys are stored in the Keychain only. Includes a per-generation model override, and context-budget, timeout, streaming, JSON-mode and temperature settings. |
 | Export & backup | Notes and transcript as Markdown, transcript as text, SRT subtitles, M4A audio, and the chat as Markdown. A full `.denotebackup` archive (audio and metadata, **no credentials**) and restore from it. |
-| Shortcuts | App Intents: *Start Recording*, *Open Recorder*, *Open Latest Recording*. You can assign them to the Action Button through the Shortcuts app. |
+| Shortcuts | App Intents: *Start Recording*, *Start or Stop Recording* (ideal for the Action button), *Stop Recording*, *Add Bookmark*, *Open Recorder*, *Open Latest Recording*. Stop and Bookmark run in the background without opening Denote. |
 | Settings | Providers, templates, transcription engine and language with model download, auto-transcribe, and auto-notes (**off by default**). Also storage use, backup and restore, delete all, privacy details, diagnostics without secrets or content, and version, build and commit. |
 
 ## Privacy model
@@ -46,7 +47,7 @@ Denote records meetings, lectures, interviews and ideas with one tap. Audio stay
 Notes:
 - The IPA is **unsigned on purpose** and can't be installed directly. Installing still needs a valid signing certificate and profile for your device, and Denote does not bypass iOS code signing.
 - Free and personal certificates expire, and certificates can be revoked. When that happens, re-sign in Feather. Some iOS versions require **Developer Mode** (Settings › Privacy & Security) for sideloaded apps.
-- Denote needs no special entitlements: no app groups, push, iCloud or extensions. Background audio is a standard Info.plist mode. If your profile limits Keychain access, Denote tells you that API keys can't be saved.
+- Denote needs no special entitlements: no app groups, push or iCloud. It includes one WidgetKit extension (`dev.denby.denote.widgets`) for the Live Activity, Dynamic Island, widget and Control Center control. Feather signs it together with the app; your provisioning profile must cover that bundle ID (wildcard profiles do). If your profile can't, Feather's *Remove extensions* option installs Denote without them and everything else still works. If your profile limits Keychain access, Denote tells you that API keys can't be saved.
 - **Updating:** sign the new IPA with the **same certificate/identity** and the same bundle ID (`dev.denby.denote`). iOS then keeps the app's data. **Export a backup first** (Settings › Storage & Backup), because re-signing with a different identity or reinstalling can erase app data.
 
 ## Configure your AI provider
@@ -57,10 +58,20 @@ Settings › AI Notes & Chat:
 2. **Providers → Add CLIProxyAPI** (or OpenRouter, Ollama, Custom).
 3. Base URL: for example `https://YOUR-PROXY.example/v1`. Denote normalises the URL: it removes trailing slashes and pasted `/chat/completions` paths, avoids a doubled `/v1`, and keeps custom prefixes such as `/api/v1`.
 4. Enter an API key if your endpoint needs one. It is saved to the Keychain.
-5. Tap **Load Models**, or type the model ID exactly.
+5. The status row turns green (*Connected · N models*) as soon as the URL and key work, and a sensible model is preselected. Tap **Model** to search all models grouped by vendor, or type any ID in the search field and choose *Use "…"*.
 6. Optionally **Send Test Message**. This uses a few tokens.
 
+You can change the model later from Settings, or from the model chip in a recording's Notes and Ask tabs.
+
 Use HTTPS. A Tailscale HTTPS name works well. Plain `http://` is accepted only for local addresses (`.local`, private IPs, localhost, and Tailscale `100.64/10`), and TLS checks are never disabled. If your model rejects `temperature` or `response_format`, leave them switched off; they are off by default.
+
+### Groq transcription (recommended if on-device fails)
+
+1. Create a free key at [console.groq.com/keys](https://console.groq.com/keys).
+2. Settings › Transcription › choose **Groq Whisper**, and paste the key. It is saved to the Keychain immediately.
+3. Tap **Test Transcription**. You should see *Working* and the test sentence.
+
+Or keep **On-device** as the engine, paste the key there, and turn on **Use Groq if On-Device Fails**. Any recording can also be sent to a specific engine from its Transcript tab (*Transcribe With…*).
 
 ### Optional remote transcription server
 
@@ -93,6 +104,8 @@ Denote/
   Core/Jobs/           ProcessingQueue (persisted, sequential, resumable, bounded retries)
   Features/            Library, Recorder, Detail (transcript/notes), Chat, Settings, Onboarding, Shared
   Intents/             App Intents + App Shortcuts
+Shared/                Live Activity attributes + intents (compiled into app and extension)
+DenoteWidgets/         WidgetKit extension: Live Activity, Dynamic Island, Quick Record widget, Control
 DenoteTests/           unit tests (mocked network/mic/speech, synthetic fixtures only)
 DenoteUITests/         smoke tests (-uiTesting: in-memory store, mock engine)
 scripts/               build-ipa.sh, ci-test.sh, make-icon.py
@@ -133,7 +146,7 @@ To cut a release: update `CHANGELOG.md`, then `git tag v0.1.1 && git push origin
 | Compiles for iOS Simulator and arm64 device (Release) | CI |
 | 79 tests (CI: 78 passed, 1 skipped — Keychain round-trip needs a signed build). Unit tests: persistence and relaunch, recorder state machine and interruptions (mocked), queue resume and failure, URL normalisation, client auth/404/429/5xx/malformed/streaming/cancel, SSE parsing, chunk coverage, notes parsing, citations, backup round trip and path safety, exports, redaction, Keychain | CI (simulator) |
 | UI smoke tests: onboarding skip, empty library, settings and AI-off default | CI (simulator) |
-| Real microphone capture, lock-screen recording, phone-call interruptions, Apple speech models, Feather signing and install, Shortcuts and Action Button | **Pending: owner's device test (checklist below)** |
+| Real microphone capture, lock-screen recording, phone-call interruptions, Apple speech models, Groq upload, Live Activity / Dynamic Island, Feather signing and install, Shortcuts and Action Button | **Pending: owner's device test (checklist below)** |
 
 ## Device test checklist (after installing through Feather)
 
@@ -143,6 +156,8 @@ To cut a release: update `CHANGELOG.md`, then `git tag v0.1.1 && git push origin
 - [ ] Local transcription in English (en-AU if supported): first-use model download, then offline use, timestamp taps, an unsupported language (expect a clear message), and Retry.
 - [ ] Add your CLIProxyAPI URL and key, load models or type an ID, test the connection, generate notes, and ask a question. Also try an invalid key, an unreachable proxy, a long recording, Cancel and Retry.
 - [ ] Export audio, transcript and Markdown; export a backup; update via Feather with the same identity. Check the data survives (or restore the backup). Check privacy settings, and that nothing is uploaded when AI is off.
+- [ ] Live Activity: start recording, lock the phone; check the timer, Pause/Resume, Bookmark and Stop on the Lock Screen and in the Dynamic Island. After Stop it shows *Saved*; tapping opens the recording.
+- [ ] Groq: paste a key, run Test Transcription, transcribe a real recording with *Transcribe With… › Groq Whisper*.
 - [ ] Shortcuts: run *Start Recording* from the Shortcuts app or the Action Button. If anything is unavailable after signing, note it; core features don't depend on it.
 
 ## Known limitations
@@ -150,13 +165,14 @@ To cut a release: update `CHANGELOG.md`, then `git tag v0.1.1 && git push origin
 - Speech-model availability and supported languages depend on the device and iOS version; Denote checks at runtime and doesn't assume.
 - Background transcription uses only the limited background time iOS grants. Unfinished jobs resume the next time Denote is opened. Recording stops if iOS terminates the app or you force-quit it; the audio up to that point is kept, minus the segment in progress.
 - The on-device `SFSpeechRecognizer` fallback splits audio into roughly 50 s pieces, so words at piece boundaries may be imperfect. SpeechAnalyzer, the default on iOS 26, has no such split for merged recordings.
-- No Live Activity yet; it would need a widget extension, which complicates sideload signing. Library-wide search uses local keyword retrieval, not embeddings.
+- The Control Center control and Shortcuts open Denote to start recording (iOS only lets apps start the microphone in the foreground); Stop, Pause and Bookmark work from the Lock Screen without opening it. While paused, the microphone input stays open (not recorded) so you can resume from the Lock Screen; the orange indicator therefore stays on until you stop. Library-wide search uses local keyword retrieval, not embeddings.
 - Speaker diarization comes only from a remote engine that returns speakers; you can always label speakers manually.
 
 ## Troubleshooting
 
 - **"Keychain unavailable… missing entitlement"**: your signing profile blocks Keychain access. Re-sign with a profile that allows it and enter the key again.
 - **401/403** means the key is wrong. **404** means the base URL path or model ID is wrong. **429** means you are rate-limited; Denote waits and retries. **TLS failed**: fix the certificate or use Tailscale HTTPS.
-- **Transcription unavailable**: choose another language in Settings › Transcription, download the speech model, or set up a remote server. Your audio is never lost.
+- **Transcription unavailable or failing**: run Settings › Transcription › **Test Transcription** to see the exact error. Choose another language, download the speech model, or switch to Groq. Your audio is never lost; use *Transcribe With…* on the recording to retry with another engine.
+- **Live Activity doesn't appear**: check Settings › Denote › Live Activities is on (iOS), and Denote › Settings › Recording › Lock Screen & Dynamic Island. If Feather removed the extension, reinstall without *Remove extensions*.
 - **Recording didn't start from a Shortcut**: iOS only allows recording in the foreground after microphone permission has been granted. Open Denote once and record manually first.
 - Settings › Privacy & Consent › **Diagnostics** shows a copyable report with no secrets or content.

@@ -135,6 +135,7 @@ struct LibraryChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { task?.cancel(); dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { ModelSwitcherButton() }
             }
             .onDisappear { task?.cancel() }
         }

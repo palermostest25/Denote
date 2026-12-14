@@ -95,7 +95,21 @@ struct RootView: View {
             }
         }
         .onOpenURL { url in
-            if url.host == "record" { beginRecordingFlow() }
+            switch url.host {
+            case "record":
+                beginRecordingFlow()
+            case "recorder":
+                if model.recorder.state.isActive { model.showRecorder = true }
+            case "open":
+                let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                    .queryItems?.first { $0.name == "id" }?.value.flatMap(UUID.init(uuidString:))
+                if let id, model.fetch(id) != nil {
+                    model.showRecorder = false
+                    model.selectedRecordingID = id
+                }
+            default:
+                break
+            }
         }
     }
 

@@ -36,6 +36,11 @@ struct LibraryView: View {
 
     private var list: some View {
         List(selection: $model.selectedRecordingID) {
+            if showFilterBar {
+                filterBar
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+                    .listRowBackground(Color.clear)
+            }
             recoverableSection
             ForEach(sections, id: \.title) { section in
                 Section(section.title) {
@@ -71,6 +76,7 @@ struct LibraryView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Settings", systemImage: "gearshape") { showSettings = true }
+                    .keyboardShortcut(",", modifiers: .command)
                     .accessibilityIdentifier("settingsButton")
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -81,6 +87,9 @@ struct LibraryView: View {
                         ForEach(folders) { folder in
                             Label(folder.name, systemImage: "folder").tag(LibraryFilter.folder(folder.name))
                         }
+                    }
+                    Picker("Sort", selection: $settings.librarySort) {
+                        ForEach(LibrarySort.allCases) { Text($0.label).tag($0) }
                     }
                     Divider()
                     Button("New Folder…", systemImage: "folder.badge.plus") { showNewFolder = true }
@@ -97,8 +106,10 @@ struct LibraryView: View {
                     Label("Record", systemImage: "record.circle.fill")
                         .font(.title3.weight(.semibold))
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
+                .tint(.red)
                 .controlSize(.large)
+                .keyboardShortcut("n", modifiers: .command)
                 .accessibilityIdentifier("recordButton")
             }
         }
@@ -211,12 +222,21 @@ struct LibraryView: View {
     }
 
     private var sections: [DateSection] {
+        switch settings.librarySort {
+        case .longest:
+            return [DateSection(title: "Longest First", items: filtered.sorted { $0.duration > $1.duration })]
+        case .title:
+            return [DateSection(title: "By Title", items: filtered.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending })]
+        case .newest, .oldest:
+            break
+        }
         let calendar = Calendar.current
         let monthFormatter = DateFormatter()
         monthFormatter.dateFormat = "MMMM yyyy"
         var order: [String] = []
         var groups: [String: [Recording]] = [:]
-        for r in filtered {
+        let items: [Recording] = settings.librarySort == .oldest ? Array(filtered.reversed()) : filtered
+        for r in items {
             let title: String
             if calendar.isDateInToday(r.createdAt) { title = "Today" }
             else if calendar.isDateInYesterday(r.createdAt) { title = "Yesterday" }
@@ -226,6 +246,41 @@ struct LibraryView: View {
             groups[title, default: []].append(r)
         }
         return order.map { DateSection(title: $0, items: groups[$0] ?? []) }
+    }
+
+    // MARK: Filter bar
+
+    private var showFilterBar: Bool {
+        !recordings.isEmpty && (!folders.isEmpty || recordings.contains(where: \.isFavorite) || filter != .all)
+    }
+
+    private var filterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip("All", systemImage: "tray.full", value: .all)
+                chip("Favourites", systemImage: "star.fill", value: .favorites)
+                ForEach(folders) { folder in
+                    chip(folder.name, systemImage: "folder.fill", value: .folder(folder.name))
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    private func chip(_ title: String, systemImage: String, value: LibraryFilter) -> some View {
+        let selected = filter == value
+        return Button {
+            withAnimation(.snappy) { filter = value }
+        } label: {
+            Label(title, systemImage: systemImage)
+                .font(.subheadline.weight(selected ? .semibold : .regular))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .foregroundStyle(selected ? Color.white : Color.primary)
+                .background(selected ? Color.accentColor : Color(.secondarySystemGroupedBackground), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: Actions

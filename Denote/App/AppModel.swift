@@ -14,6 +14,7 @@ final class AppModel: ObservableObject {
     let recorder: RecorderController
     let queue: ProcessingQueue
     let isUITesting: Bool
+    let liveActivity: LiveActivityController
 
     @Published var recoverables: [RecoverableItem] = []
     @Published var showRecorder = false
@@ -43,20 +44,21 @@ final class AppModel: ObservableObject {
         let settingsRef = settings
         queue = ProcessingQueue(
             storeURL: jobsURL, context: container.mainContext, settings: settings, fileStore: fileStore,
-            engineProvider: {
+            engineProvider: { kind in
                 if let engineOverride { return engineOverride }
-                switch settingsRef.transcriptionEngine {
-                case .appleOnDevice:
-                    return AppleTranscriptionEngine()
-                case .remote:
-                    let key = try? secretsRef.read(account: RemoteTranscriptionProfile.keychainAccount)
-                    return RemoteTranscriptionEngine(profile: settingsRef.remoteTranscription, apiKey: key ?? nil)
-                }
+                return AppModel.makeEngine(kind ?? settingsRef.transcriptionEngine, settings: settingsRef, secrets: secretsRef)
             },
             clientProvider: { profile in
                 try AppModel.makeClient(profile: profile, secrets: secretsRef)
             }
         )
+        liveActivity = LiveActivityController(isEnabled: { !isUITesting && settingsRef.showLiveActivity })
+        liveActivity.bind(to: recorder)
+        queue.fallbackEngineProvider = {
+            guard engineOverride == nil, settingsRef.cloudFallback, settingsRef.transcriptionEngine == .appleOnDevice,
+                  AppModel.hasGroqKey(secretsRef) else { return nil }
+            return AppModel.makeEngine(.groq, settings: settingsRef, secrets: secretsRef)
+        }
         recorder.onStart = { [weak self] id, title, date in self?.recordingStarted(id: id, title: title, date: date) }
         recorder.onFinish = { [weak self] finished in await self?.recordingFinished(finished) }
     }
@@ -88,6 +90,27 @@ final class AppModel: ObservableObject {
         }
     }
 
+    static func makeEngine(_ kind: TranscriptionEngineKind, settings: SettingsStore, secrets: SecretStore) -> TranscriptionEngine {
+        switch kind {
+        case .appleOnDevice:
+            return AppleTranscriptionEngine()
+        case .groq:
+            let key = (try? secrets.read(account: GroqDefaults.keychainAccount)) ?? nil
+            let profile = RemoteTranscriptionProfile(baseURL: GroqDefaults.baseURL, model: settings.groqModel,
+                                                     timeoutSeconds: 300, chunkMinutes: 8, enabled: true)
+            return RemoteTranscriptionEngine(profile: profile, apiKey: key, displayName: "Groq (\(settings.groqModel))",
+                                             missingKeyMessage: "Add your Groq API key in Settings › Transcription.")
+        case .remote:
+            let key = (try? secrets.read(account: RemoteTranscriptionProfile.keychainAccount)) ?? nil
+            return RemoteTranscriptionEngine(profile: settings.remoteTranscription, apiKey: key)
+        }
+    }
+
+    static func hasGroqKey(_ secrets: SecretStore) -> Bool {
+        guard let key = (try? secrets.read(account: GroqDefaults.keychainAccount)) ?? nil else { return false }
+        return !key.isEmpty
+    }
+
     static func makeClient(profile: AIProfile, secrets: SecretStore) throws -> OpenAICompatibleClient {
         let base = try EndpointURL.normalize(profile.baseURL)
         guard !profile.model.trimmingCharacters(in: .whitespaces).isEmpty else {
@@ -108,6 +131,7 @@ final class AppModel: ObservableObject {
     // MARK: Launch
 
     func onLaunch() {
+        liveActivity.endStaleActivities()
         scanForRecoverables()
         queue.reconcile()
     }

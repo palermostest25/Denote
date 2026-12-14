@@ -5,6 +5,7 @@ import Foundation
 struct AIProfile: Codable, Hashable, Identifiable, Sendable {
     enum Preset: String, Codable, CaseIterable, Identifiable, Sendable {
         case cliProxyAPI
+        case groq
         case openRouter
         case ollama
         case custom
@@ -14,6 +15,7 @@ struct AIProfile: Codable, Hashable, Identifiable, Sendable {
         var displayName: String {
             switch self {
             case .cliProxyAPI: return "CLIProxyAPI"
+            case .groq: return "Groq"
             case .openRouter: return "OpenRouter"
             case .ollama: return "Ollama (local)"
             case .custom: return "Custom OpenAI-compatible"
@@ -24,6 +26,7 @@ struct AIProfile: Codable, Hashable, Identifiable, Sendable {
         var baseURLPlaceholder: String {
             switch self {
             case .cliProxyAPI: return "https://your-proxy.example/v1"
+            case .groq: return "https://api.groq.com/openai/v1"
             case .openRouter: return "https://openrouter.ai/api/v1"
             case .ollama: return "http://your-mac.local:11434/v1"
             case .custom: return "https://api.example.com/v1"
@@ -33,7 +36,18 @@ struct AIProfile: Codable, Hashable, Identifiable, Sendable {
         var suggestedBaseURL: String {
             switch self {
             case .openRouter: return "https://openrouter.ai/api/v1"
+            case .groq: return "https://api.groq.com/openai/v1"
             default: return ""
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .cliProxyAPI: return "server.rack"
+            case .groq: return "bolt.fill"
+            case .openRouter: return "arrow.triangle.branch"
+            case .ollama: return "desktopcomputer"
+            case .custom: return "slider.horizontal.3"
             }
         }
 
