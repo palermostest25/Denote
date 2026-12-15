@@ -94,7 +94,7 @@ struct LibraryChatView: View {
     @State private var streaming = ""
     @State private var task: Task<Void, Never>?
     @State private var folder: String?
-    @State private var acknowledged = false
+    @FocusState private var inputFocused: Bool
 
     private var scope: [Recording] {
         recordings.filter { !$0.effectiveTranscript.isEmpty && (folder == nil || $0.folderName == folder) }
@@ -106,6 +106,9 @@ struct LibraryChatView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         disclosure
+                        if turns.isEmpty && task == nil && settings.libraryAskAcknowledged && !scope.isEmpty {
+                            SuggestedQuestions(questions: SuggestedQuestions.library) { send($0, viaVoice: false) }
+                        }
                         ForEach(turns) { turn in turnView(turn) }
                         if task != nil {
                             Text(streaming.isEmpty ? "…" : streaming)
@@ -115,21 +118,12 @@ struct LibraryChatView: View {
                     }
                     .padding()
                 }
-                Divider()
-                HStack(alignment: .bottom) {
-                    TextField("Ask across your recordings", text: $input, axis: .vertical)
-                        .lineLimit(1...5)
-                        .textFieldStyle(.roundedBorder)
-                    if task != nil {
-                        Button { task?.cancel() } label: { Image(systemName: "stop.circle.fill").font(.title2) }
-                            .accessibilityLabel("Stop")
-                    } else {
-                        Button { send() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
-                            .disabled(!acknowledged || scope.isEmpty || input.trimmingCharacters(in: .whitespaces).isEmpty)
-                            .accessibilityLabel("Send")
-                    }
-                }
-                .padding()
+                .scrollDismissesKeyboard(.interactively)
+                .defaultScrollAnchor(.bottom)
+                AskComposer(text: $input, placeholder: "Ask across your recordings", isResponding: task != nil,
+                            canSend: settings.libraryAskAcknowledged && !scope.isEmpty, focus: $inputFocused,
+                            onSend: { question, voice in send(question, viaVoice: voice) },
+                            onStop: { task?.cancel() })
             }
             .navigationTitle("Ask Your Library")
             .navigationBarTitleDisplayMode(.inline)
@@ -137,7 +131,10 @@ struct LibraryChatView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { task?.cancel(); dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) { ModelSwitcherButton() }
             }
-            .onDisappear { task?.cancel() }
+            .onDisappear {
+                task?.cancel()
+                AnswerSpeaker.shared.stop()
+            }
         }
     }
 
@@ -150,8 +147,10 @@ struct LibraryChatView: View {
             Text("\(scope.count) transcribed recording\(scope.count == 1 ? "" : "s") in scope. Denote searches them on this device and sends only the most relevant transcript excerpts to \(settings.defaultProfile?.name ?? "your AI provider").")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Toggle("I understand excerpts from these recordings will be sent", isOn: $acknowledged)
-                .font(.caption)
+            if !settings.libraryAskAcknowledged {
+                Toggle("I understand excerpts from these recordings will be sent", isOn: $settings.libraryAskAcknowledged)
+                    .font(.caption)
+            }
         }
         .padding(12)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
@@ -163,7 +162,7 @@ struct LibraryChatView: View {
                 .padding(12)
                 .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 14))
                 .frame(maxWidth: .infinity, alignment: .trailing)
-            Text(MessageBubble.render(turn.answer))
+            Text(MessageBubble.render(Citations.strip(turn.answer)))
                 .textSelection(.enabled)
                 .foregroundStyle(turn.isError ? .orange : .primary)
                 .padding(12)
@@ -187,9 +186,9 @@ struct LibraryChatView: View {
         }
     }
 
-    private func send() {
-        let question = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, var profile = settings.defaultProfile else { return }
+    private func send(_ text: String, viaVoice: Bool) {
+        let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty, task == nil, settings.libraryAskAcknowledged, var profile = settings.defaultProfile else { return }
         profile.model = profile.model.trimmingCharacters(in: .whitespaces)
         let client: OpenAICompatibleClient
         do { client = try AppModel.makeClient(profile: profile, secrets: model.secrets) } catch {
@@ -222,6 +221,9 @@ struct LibraryChatView: View {
                 }
                 turns.append(Turn(question: question, answer: text,
                                   citations: LibraryRetrieval.citations(in: text, valid: valid), sources: sources))
+                if viaVoice && settings.speakAnswers {
+                    AnswerSpeaker.shared.speak(text, locale: settings.transcriptionLocale, recordingActive: model.recorder.state.isActive)
+                }
             } catch {
                 let mapped = OpenAICompatibleClient.map(error)
                 let answer = text.isEmpty ? mapped.localizedDescription : text + "\n\n— (incomplete: \(mapped.localizedDescription))"

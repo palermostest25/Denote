@@ -12,12 +12,14 @@ struct SettingsView: View {
     @State private var confirmDeleteAll = false
     @State private var message: String?
     @State private var storageUsed: Int64 = 0
+    @State private var showSetup = false
 
     var body: some View {
         NavigationStack {
             Form {
-                aiSection
+                setupSection
                 transcriptionSection
+                aiSection
                 recordingSection
                 storageSection
                 privacySection
@@ -53,17 +55,55 @@ struct SettingsView: View {
                 Text("Every recording, transcript and note on this device will be permanently deleted. Export a backup first if you might need them. AI provider settings are kept.")
             }
             .task { storageUsed = model.fileStore.totalSize() }
+            .sheet(isPresented: $showSetup) {
+                SetupAssistantView(isOnboarding: false)
+                    .environmentObject(model)
+                    .environmentObject(settings)
+            }
         }
+    }
+
+    private var setupSection: some View {
+        Section {
+            Button {
+                showSetup = true
+            } label: {
+                HStack(spacing: 14) {
+                    Image(systemName: "wand.and.stars")
+                        .font(.title2)
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(LinearGradient(colors: [.orange, .purple], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                    in: RoundedRectangle(cornerRadius: 11))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Setup Assistant").font(.headline).foregroundStyle(.primary)
+                        Text(setupSummary).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                }
+                .padding(.vertical, 4)
+            }
+            .accessibilityIdentifier("setupAssistantButton")
+        } footer: {
+            Text("Speech-to-Text (e.g. Groq) turns audio into words. The AI Assistant (e.g. CLIProxyAPI) writes notes and answers questions. They’re separate services with separate keys.")
+        }
+    }
+
+    private var setupSummary: String {
+        let speech = settings.transcriptionEngine == .groq ? "Groq" : settings.transcriptionEngine.displayName
+        let ai = settings.isAIReady ? (settings.defaultProfile?.name ?? "Connected") : "not connected"
+        return "Speech-to-Text: \(speech) · AI Assistant: \(ai)"
     }
 
     private var aiSection: some View {
         Section {
-            Toggle("Enable AI Processing", isOn: $settings.aiProcessingEnabled)
+            Toggle("Enable AI Assistant", isOn: $settings.aiProcessingEnabled)
                 .accessibilityIdentifier("aiEnabledToggle")
             NavigationLink {
                 ProvidersView()
             } label: {
-                LabeledContent("Providers", value: settings.defaultProfile?.name ?? "None")
+                LabeledContent("Service", value: settings.defaultProfile?.name ?? "None")
             }
             .accessibilityIdentifier("providersLink")
             if let profile = settings.defaultProfile {
@@ -81,28 +121,48 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("settingsModelLink")
             }
-            Toggle("Auto-Generate Notes", isOn: $settings.autoSummarize)
-                .disabled(!settings.aiProcessingEnabled || settings.defaultProfile == nil)
-            NavigationLink("Note Templates") { TemplatesView() }
+            Toggle(isOn: $settings.autoSummarize) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Create Notes Automatically")
+                    Text("After each transcription. Also sets the title.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .disabled(!settings.isAIReady)
+            NavigationLink {
+                TemplatesView()
+            } label: {
+                LabeledContent("Note Style", value: settings.template(id: nil).name)
+            }
+            Toggle(isOn: $settings.autoDetectSpeakers) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Identify Speakers Automatically")
+                    Text("Labels who said what after each transcription.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .disabled(!settings.isAIReady)
+            Toggle("Send Spoken Questions Immediately", isOn: $settings.voiceAutoSend)
+            Toggle("Read Answers to Spoken Questions Aloud", isOn: $settings.speakAnswers)
         } header: {
-            Text("AI Notes & Chat")
+            Text("AI Assistant · Notes & Ask")
         } footer: {
-            Text("Uses your own OpenAI-compatible endpoint (e.g. CLIProxyAPI, OpenRouter, Ollama). When enabled, transcript text — never audio — is sent only to the provider you choose. No Denote account or subscription.")
+            Text("Your own OpenAI-compatible server, such as CLIProxyAPI, OpenRouter or Ollama. Only transcript text is sent — never audio. Tap the microphone in Ask to ask by voice.")
         }
     }
 
     private var transcriptionSection: some View {
         Section {
-            Toggle("Transcribe Automatically", isOn: $settings.autoTranscribe)
             NavigationLink {
                 TranscriptionSettingsView()
             } label: {
-                LabeledContent("Engine & Language", value: settings.transcriptionEngine.displayName)
+                LabeledContent("Engine", value: settings.transcriptionEngine == .groq
+                               ? "Groq · \(settings.groqModel == GroqDefaults.transcriptionModel ? "Turbo" : "Large v3")"
+                               : settings.transcriptionEngine.displayName)
             }
+            Toggle("Transcribe Automatically", isOn: $settings.autoTranscribe)
         } header: {
-            Text("Transcription")
+            Text("Speech-to-Text")
         } footer: {
-            Text("On-device transcription is the default and works offline once Apple's speech model is downloaded.")
+            Text("Turns recordings into text. Groq is recommended: free, fast and accurate. On-device keeps audio on this iPhone.")
         }
     }
 

@@ -100,20 +100,42 @@ struct ChatView: View {
     @Environment(\.modelContext) private var context
     @Bindable var recording: Recording
     @ObservedObject var player: PlaybackController
+    /// True while the question box has focus, so the detail screen can make room for the keyboard.
+    @Binding var isComposing: Bool
     @StateObject private var session = ChatSession()
     @State private var input = ""
     @State private var shareItem: ShareItem?
     @State private var confirmClear = false
+    @State private var showSetup = false
+    @State private var speakNextAnswer = false
+    @FocusState private var inputFocused: Bool
+
+    init(recording: Recording, player: PlaybackController, isComposing: Binding<Bool> = .constant(false)) {
+        self.recording = recording
+        self.player = player
+        _isComposing = isComposing
+    }
 
     var body: some View {
-        if recording.effectiveTranscript.isEmpty {
-            ContentUnavailableView("Transcript Needed", systemImage: "text.bubble",
-                                   description: Text("Ask questions once this recording has been transcribed."))
-        } else if !settings.aiProcessingEnabled || settings.defaultProfile == nil {
-            ContentUnavailableView("AI Not Set Up", systemImage: "sparkles",
-                                   description: Text("Turn on AI processing and add an OpenAI-compatible provider in Settings to ask questions about this recording."))
-        } else {
-            chat
+        Group {
+            if recording.effectiveTranscript.isEmpty {
+                ContentUnavailableView("Transcript Needed", systemImage: "text.bubble",
+                                       description: Text("Ask questions once this recording has been transcribed."))
+            } else if !settings.isAIReady {
+                ContentUnavailableView {
+                    Label("Connect Your AI Assistant", systemImage: "sparkles")
+                } description: {
+                    Text("Ask questions about this recording by typing or speaking. Connect your CLIProxyAPI server (or another OpenAI-compatible service) first — only transcript text is sent.")
+                } actions: {
+                    Button("Set Up AI Assistant") { showSetup = true }
+                        .buttonStyle(.borderedProminent)
+                }
+            } else {
+                chat
+            }
+        }
+        .sheet(isPresented: $showSetup) {
+            SetupAssistantView(isOnboarding: false, start: .assistant)
         }
     }
 
@@ -122,8 +144,8 @@ struct ChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
-                        HStack(alignment: .top) {
-                            Text("Answers use only this recording's transcript and are sent to \(settings.defaultProfile?.name ?? "your provider"). AI can be wrong; check the cited moments.")
+                        HStack(alignment: .center, spacing: 8) {
+                            Text("Answers come only from this transcript. Check the cited moments.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             Spacer(minLength: 8)
@@ -132,8 +154,7 @@ struct ChatView: View {
                         .padding(.bottom, 4)
                         if recording.chatMessages.isEmpty && !session.isResponding {
                             SuggestedQuestions(questions: SuggestedQuestions.recording) { question in
-                                input = question
-                                send()
+                                send(question, viaVoice: false)
                             }
                         }
                         ForEach(recording.chatMessages) { message in
@@ -151,17 +172,31 @@ struct ChatView: View {
                                 Button("Retry") { retry() }.buttonStyle(.bordered)
                             }
                             .font(.callout)
+                            .id("error")
                         }
+                        Color.clear.frame(height: 1).id("bottom")
                     }
                     .padding()
                 }
+                .scrollDismissesKeyboard(.interactively)
+                .defaultScrollAnchor(.bottom)
                 .onChange(of: recording.chatMessages.count) { _, _ in
-                    withAnimation { proxy.scrollTo(recording.chatMessages.last?.id, anchor: .bottom) }
+                    withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
                 }
-                .onChange(of: session.streamingText) { _, _ in proxy.scrollTo("streaming", anchor: .bottom) }
+                .onChange(of: session.streamingText) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+                .onChange(of: inputFocused) { _, focused in
+                    isComposing = focused
+                    if focused {
+                        Task {
+                            try? await Task.sleep(nanoseconds: 350_000_000)
+                            withAnimation { proxy.scrollTo("bottom", anchor: .bottom) }
+                        }
+                    }
+                }
             }
-            Divider()
-            HStack(alignment: .bottom, spacing: 8) {
+            AskComposer(text: $input, placeholder: "Ask about this recording", isResponding: session.isResponding,
+                        focus: $inputFocused, onSend: { question, voice in send(question, viaVoice: voice) },
+                        onStop: { session.cancel() }) {
                 Menu {
                     Button("Export Conversation", systemImage: "square.and.arrow.up") {
                         shareItem = ShareItem.text(Exporter.chatMarkdown(title: recording.title, messages: recording.chatMessages),
@@ -169,26 +204,28 @@ struct ChatView: View {
                     }
                     Button("Clear Conversation", systemImage: "trash", role: .destructive) { confirmClear = true }
                 } label: {
-                    Image(systemName: "ellipsis.circle").font(.title3)
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(width: 36, height: 36)
+                        .background(Color(.secondarySystemBackground), in: Circle())
                 }
                 .disabled(recording.chatMessages.isEmpty)
                 .accessibilityLabel("Conversation options")
-                TextField("Ask about this recording", text: $input, axis: .vertical)
-                    .lineLimit(1...5)
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityIdentifier("chatInput")
-                if session.isResponding {
-                    Button { session.cancel() } label: { Image(systemName: "stop.circle.fill").font(.title2) }
-                        .accessibilityLabel("Stop")
-                } else {
-                    Button { send() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
-                        .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .accessibilityLabel("Send")
-                }
             }
-            .padding()
         }
-        .onDisappear { session.cancel() }
+        .onChange(of: session.isResponding) { _, responding in
+            guard !responding, speakNextAnswer else { return }
+            speakNextAnswer = false
+            if let last = recording.chatMessages.last, last.role == .assistant, !last.isError {
+                AnswerSpeaker.shared.speak(last.content, locale: settings.transcriptionLocale,
+                                           recordingActive: model.recorder.state.isActive)
+            }
+        }
+        .onDisappear {
+            session.cancel()
+            AnswerSpeaker.shared.stop()
+            isComposing = false
+        }
         .sheet(item: $shareItem) { ShareSheet(items: [$0.url]) }
         .confirmationDialog("Clear this conversation?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Clear", role: .destructive) {
@@ -208,10 +245,12 @@ struct ChatView: View {
         }
     }
 
-    private func send() {
-        let question = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !question.isEmpty, let pair = client() else { return }
+    private func send(_ question: String, viaVoice: Bool) {
+        let question = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !question.isEmpty, !session.isResponding, let pair = client() else { return }
         input = ""
+        player.pause()
+        speakNextAnswer = viaVoice && settings.speakAnswers
         session.send(question: question, recording: recording, profile: pair.0, client: pair.1, context: context)
     }
 
@@ -228,7 +267,7 @@ struct MessageBubble: View {
 
     var body: some View {
         VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 6) {
-            Text(Self.render(message.content))
+            Text(Self.render(message.role == .assistant ? Citations.strip(message.content) : message.content))
                 .textSelection(.enabled)
                 .padding(12)
                 .background(message.role == .user ? Color.accentColor.opacity(0.15) : Color(.secondarySystemBackground),
@@ -237,7 +276,7 @@ struct MessageBubble: View {
                 SegmentLinks(ids: message.citedSegmentIds, segments: segments, player: player)
             }
             if message.role == .assistant && !message.content.isEmpty && message.content != "…" {
-                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.content }
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = Citations.strip(message.content) }
                     .labelStyle(.iconOnly)
                     .font(.caption)
                     .foregroundStyle(.secondary)

@@ -49,7 +49,8 @@ enum Prompts {
         \(schema)
         Rules: "owner" and "dueDate" must be null unless explicitly stated in the transcript. \
         "sourceSegmentIds" lists the S-numbers (as integers, e.g. 12 for S12) supporting each action item. \
-        "title" is at most 8 words.
+        "title" is at most 8 words. Never write segment IDs such as S12 inside any text; \
+        sources go only in "sourceSegmentIds". If speakers are labelled, use their names where helpful.
 
         <transcript>
         \(transcript)
@@ -66,7 +67,8 @@ enum Prompts {
         return """
         Below are notes produced for consecutive parts of one recording. Merge them into a single set of notes \
         for the whole recording. Style: \(template.name). \(template.focus) Remove duplicates, keep every \
-        distinct decision and action item, keep sourceSegmentIds as given, and do not add new facts.
+        distinct decision and action item, keep sourceSegmentIds as given, never write segment IDs such as S12 \
+        inside any text, and do not add new facts.
 
         Return ONLY a JSON object with exactly this shape:
         \(schema)

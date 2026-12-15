@@ -21,7 +21,7 @@ enum TranscriptionEngineKind: String, Codable, CaseIterable, Identifiable, Senda
     var detail: String {
         switch self {
         case .appleOnDevice: return "Private and offline. Uses Apple's speech model on this device."
-        case .groq: return "Very fast and accurate. Uploads audio to Groq. Needs a free Groq API key."
+        case .groq: return "Recommended. Fast and very accurate. Needs a free Groq key; audio is uploaded to Groq only to transcribe it."
         case .remote: return "Any OpenAI-compatible /audio/transcriptions server, e.g. self-hosted faster-whisper."
         }
     }

@@ -6,6 +6,8 @@ struct ProcessingJob: Codable, Equatable, Identifiable, Sendable {
     enum Kind: String, Codable, Sendable {
         case transcribe
         case notes
+        /// AI speaker labelling of an existing transcript.
+        case speakers
     }
 
     var id: UUID = UUID()
@@ -27,6 +29,8 @@ final class ProcessingQueue: ObservableObject {
     @Published private(set) var jobs: [ProcessingJob] = []
     @Published private(set) var activeJob: ProcessingJob?
     @Published private(set) var downloadProgress: Double?
+    /// Last speaker-detection failure per recording, shown in the transcript.
+    @Published var speakerErrors: [UUID: String] = [:]
 
     private let storeURL: URL?
     private let context: ModelContext
@@ -65,6 +69,12 @@ final class ProcessingQueue: ObservableObject {
         append(ProcessingJob(recordingID: recording.id, kind: .transcribe, engine: engine?.rawValue))
     }
 
+    func enqueueSpeakers(for recording: Recording) {
+        guard !jobs.contains(where: { $0.recordingID == recording.id && $0.kind == .speakers }) else { return }
+        speakerErrors[recording.id] = nil
+        append(ProcessingJob(recordingID: recording.id, kind: .speakers))
+    }
+
     func enqueueNotes(for recording: Recording, templateID: String?, profileID: UUID?, model: String? = nil) {
         guard !jobs.contains(where: { $0.recordingID == recording.id && $0.kind == .notes }) else { return }
         recording.notesStatus = .queued
@@ -84,7 +94,7 @@ final class ProcessingQueue: ObservableObject {
         for job in removed where job != activeJob {
             if let recording = fetch(job.recordingID) {
                 if job.kind == .transcribe { recording.transcriptionStatus = .notStarted }
-                else { recording.notesStatus = recording.noteVersions.isEmpty ? .notStarted : .completed }
+                else if job.kind == .notes { recording.notesStatus = recording.noteVersions.isEmpty ? .notStarted : .completed }
             }
         }
         save()
@@ -136,6 +146,7 @@ final class ProcessingQueue: ObservableObject {
                 switch job.kind {
                 case .transcribe: await self.runTranscription(job)
                 case .notes: await self.runNotes(job)
+                case .speakers: await self.runSpeakers(job)
                 }
             }
             currentTask = task
@@ -146,7 +157,7 @@ final class ProcessingQueue: ObservableObject {
                 // Expired: keep the job for next launch, mark recording as queued.
                 if let recording = fetch(job.recordingID) {
                     if job.kind == .transcribe { recording.transcriptionStatus = .queued }
-                    else { recording.notesStatus = .queued }
+                    else if job.kind == .notes { recording.notesStatus = .queued }
                     save()
                 }
                 break
@@ -205,6 +216,10 @@ final class ProcessingQueue: ObservableObject {
             recording.transcriptionError = nil
             recording.touch()
             save()
+            // Speakers first, so the notes can use their names.
+            if settings.autoDetectSpeakers, settings.isAIReady {
+                enqueueSpeakers(for: recording)
+            }
             if settings.autoSummarize, settings.aiProcessingEnabled, settings.defaultProfile != nil {
                 enqueueNotes(for: recording, templateID: nil, profileID: nil)
             }
@@ -320,6 +335,31 @@ final class ProcessingQueue: ObservableObject {
                 recording.notesError = error.localizedDescription
             }
             save()
+        }
+    }
+
+    private func runSpeakers(_ job: ProcessingJob) async {
+        guard let recording = fetch(job.recordingID) else { return }
+        guard settings.aiProcessingEnabled, let profile = settings.profile(id: job.profileID) else {
+            speakerErrors[job.recordingID] = "Connect your AI assistant in Settings to identify speakers."
+            return
+        }
+        let segments = recording.effectiveTranscript
+        guard !segments.isEmpty else { return }
+        do {
+            let client = try clientProvider(profile)
+            let detector = SpeakerDetector(budgetChars: profile.contextBudgetChars) { messages in
+                try await client.complete(model: profile.model, messages: messages, temperature: profile.temperature,
+                                          jsonMode: profile.requestJSONMode)
+            }
+            let labels = try await detector.detect(segments: segments)
+            guard let recording = fetch(job.recordingID) else { return }
+            recording.updateSpeakers { labels[$0.id] ?? $0.speaker }
+            speakerErrors[job.recordingID] = nil
+            save()
+        } catch {
+            if Task.isCancelled || (error as? AIClientError) == .cancelled { return }
+            speakerErrors[job.recordingID] = error.localizedDescription
         }
     }
 

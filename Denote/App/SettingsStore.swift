@@ -28,6 +28,14 @@ final class SettingsStore: ObservableObject {
     @Published var cloudFallback: Bool { didSet { defaults.set(cloudFallback, forKey: Keys.cloudFallback) } }
     @Published var librarySort: LibrarySort { didSet { defaults.set(librarySort.rawValue, forKey: Keys.librarySort) } }
     @Published var showLiveActivity: Bool { didSet { defaults.set(showLiveActivity, forKey: Keys.liveActivity) } }
+    /// Voice questions in Ask are sent as soon as they're transcribed.
+    @Published var voiceAutoSend: Bool { didSet { defaults.set(voiceAutoSend, forKey: Keys.voiceAutoSend) } }
+    /// Answers to spoken questions are read aloud.
+    @Published var speakAnswers: Bool { didSet { defaults.set(speakAnswers, forKey: Keys.speakAnswers) } }
+    /// The user acknowledged that library-wide Ask sends transcript excerpts to their provider.
+    /// After transcription, ask the AI assistant to label speakers (only when the assistant is set up).
+    @Published var autoDetectSpeakers: Bool { didSet { defaults.set(autoDetectSpeakers, forKey: Keys.autoSpeakers) } }
+    @Published var libraryAskAcknowledged: Bool { didSet { defaults.set(libraryAskAcknowledged, forKey: Keys.libraryAsk) } }
 
     enum Keys {
         static let profiles = "ai.profiles"
@@ -48,6 +56,10 @@ final class SettingsStore: ObservableObject {
         static let cloudFallback = "transcription.cloudFallback"
         static let librarySort = "library.sort"
         static let liveActivity = "recorder.liveActivity"
+        static let voiceAutoSend = "ask.voiceAutoSend"
+        static let speakAnswers = "ask.speakAnswers"
+        static let libraryAsk = "ask.libraryAcknowledged"
+        static let autoSpeakers = "ai.autoSpeakers"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -70,6 +82,10 @@ final class SettingsStore: ObservableObject {
         cloudFallback = defaults.bool(forKey: Keys.cloudFallback)
         librarySort = defaults.string(forKey: Keys.librarySort).flatMap(LibrarySort.init(rawValue:)) ?? .newest
         showLiveActivity = defaults.object(forKey: Keys.liveActivity) as? Bool ?? true
+        voiceAutoSend = defaults.object(forKey: Keys.voiceAutoSend) as? Bool ?? true
+        speakAnswers = defaults.object(forKey: Keys.speakAnswers) as? Bool ?? true
+        libraryAskAcknowledged = defaults.bool(forKey: Keys.libraryAsk)
+        autoDetectSpeakers = defaults.bool(forKey: Keys.autoSpeakers)
     }
 
     func noteRecentModel(_ id: String) {
@@ -83,6 +99,11 @@ final class SettingsStore: ObservableObject {
         guard let index = profiles.firstIndex(where: { $0.id == profileID }) else { return }
         profiles[index].model = id.trimmingCharacters(in: .whitespacesAndNewlines)
         noteRecentModel(id)
+    }
+
+    /// The AI assistant is ready to use (enabled, with a provider and a model).
+    var isAIReady: Bool {
+        aiProcessingEnabled && !(defaultProfile?.model.trimmingCharacters(in: .whitespaces).isEmpty ?? true)
     }
 
     var allTemplates: [NoteTemplate] { NoteTemplate.builtIn + customTemplates }

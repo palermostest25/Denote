@@ -2,6 +2,43 @@
 
 All notable changes to Denote are documented here. Versions follow semantic versioning.
 
+## 0.4.0
+
+### Added
+- **Setup Assistant.** A guided first-run flow, also in Settings, with separate steps for Speech-to-Text (Groq or on-device) and the AI Assistant (CLIProxyAPI, OpenRouter, Ollama or custom).
+  - The Groq key is tested automatically.
+  - The assistant connects as you type and picks a model.
+  - It warns when a Groq key or address ends up in the wrong place.
+  - The last page offers to re-transcribe recordings that failed earlier and to create missing notes.
+- **Ask by voice.** A microphone in Ask (per recording and across the library) records your question, transcribes it with your speech-to-text engine and sends it. The answer is read aloud, without citations or Markdown.
+- **Ask** button in the library toolbar (⌘K) once the AI assistant is connected.
+- *Set Up Groq* and *Set Up AI Assistant* buttons where transcription failed or AI isn't connected.
+- One-tap "Transcribe N Failed Recordings Again" in Settings › Speech-to-Text.
+- **Speaker identification.** The AI assistant labels who said what (*Speaker 1*, *Speaker 2*, or real names when they're mentioned).
+  - Run it from the Transcript tab, or automatically after each transcription.
+  - Speakers are colour-coded. Tap one to rename it, or give two speakers the same name to merge them.
+  - Only text is sent. Notes use the speaker names.
+- **Export documents.** Export as **PDF** or **Word (.docx)**, plus Markdown and text, with four templates:
+  - **Meeting Minutes:** details and attendees, summary, discussion, decisions, action-item table and open questions.
+  - **Executive Brief**
+  - **Detailed Notes**
+  - **Transcript:** speaker-labelled, with optional timestamps.
+
+  Open it from the share button on a recording or from Notes.
+
+### Changed
+- Rebuilt the Ask box:
+  - Return sends.
+  - It grows to six lines.
+  - The recording header and player collapse while you type, so the conversation stays visible above the keyboard.
+  - It scrolls to the newest message, and the keyboard dismisses interactively.
+- Settings are reorganised into **Setup Assistant**, **Speech-to-Text** and **AI Assistant · Notes & Ask**, with plain-language explanations.
+- Groq is no longer offered as an AI assistant service, to avoid confusing it with CLIProxyAPI. Existing profiles keep working.
+- Server addresses are completed automatically: `/v1` is added, and `http://` is used for local IPs.
+- Groq model labels now say which to use: **Large v3 Turbo (Recommended)**.
+- The Ask Your Library acknowledgement is remembered.
+- **No more [S12] markers in text.** Notes and answers no longer show segment references at the end of sentences. Sources appear as small tappable timestamps instead, and exports are clean. New notes are asked not to include the markers at all.
+
 ## 0.3.0
 
 ### Added

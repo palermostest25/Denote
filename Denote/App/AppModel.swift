@@ -128,6 +128,31 @@ final class AppModel: ObservableObject {
         return OpenAICompatibleClient(baseURL: base, apiKey: key, timeout: profile.timeoutSeconds, session: AISessionFactory.shared)
     }
 
+    // MARK: Setup helpers
+
+    /// Recordings with audio whose transcription failed or couldn't run.
+    func failedTranscriptions() -> [Recording] {
+        let all = (try? context.fetch(FetchDescriptor<Recording>())) ?? []
+        return all.filter {
+            ($0.transcriptionStatus == .failed || $0.transcriptionStatus == .unavailable)
+                && !$0.audioFiles.isEmpty && $0.captureState != .recording
+        }
+    }
+
+    /// Queues every failed transcription again with the current engine. Returns how many were queued.
+    @discardableResult
+    func retryFailedTranscriptions() -> Int {
+        let failed = failedTranscriptions()
+        for recording in failed { queue.enqueueTranscription(for: recording) }
+        return failed.count
+    }
+
+    /// Recordings that are transcribed but have no notes yet.
+    func recordingsMissingNotes() -> [Recording] {
+        let all = (try? context.fetch(FetchDescriptor<Recording>())) ?? []
+        return all.filter { !$0.effectiveTranscript.isEmpty && $0.noteVersions.isEmpty && $0.notesStatus != .queued && $0.notesStatus != .running }
+    }
+
     // MARK: Launch
 
     func onLaunch() {

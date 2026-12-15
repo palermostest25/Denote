@@ -18,6 +18,9 @@ struct RecordingDetailView: View {
     @State private var exportingAudio = false
     @State private var confirmDelete = false
     @State private var confirmRetranscribe = false
+    /// The Ask box has focus: collapse the header and player so the conversation has room above the keyboard.
+    @State private var composing = false
+    @State private var showExport = false
     @FocusState private var titleFocused: Bool
 
     init(recording: Recording) {
@@ -43,10 +46,13 @@ struct RecordingDetailView: View {
 
     private var content: some View {
         VStack(spacing: 0) {
-            header
-            PlayerBar(player: player, bookmarks: recording.bookmarks)
-                .padding(.horizontal)
-                .padding(.bottom, 8)
+            if !(composing && tab == .ask) {
+                header
+                PlayerBar(player: player, bookmarks: recording.bookmarks)
+                    .padding(.horizontal)
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
             Picker("Section", selection: $tab) {
                 ForEach(DetailTab.allCases) { Text($0.rawValue).tag($0) }
             }
@@ -59,11 +65,12 @@ struct RecordingDetailView: View {
                 switch tab {
                 case .transcript: TranscriptView(recording: recording, player: player)
                 case .notes: NotesView(recording: recording, player: player)
-                case .ask: ChatView(recording: recording, player: player)
+                case .ask: ChatView(recording: recording, player: player, isComposing: $composing)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .animation(.snappy, value: composing)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { toolbarContent }
         .task(id: recording.audioFiles) {
@@ -71,6 +78,7 @@ struct RecordingDetailView: View {
         }
         .onDisappear { player.stop() }
         .sheet(item: $shareItem) { ShareSheet(items: [$0.url]) }
+        .sheet(isPresented: $showExport) { ExportSheet(recording: recording) }
         .confirmationDialog("Delete this recording?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete Recording", role: .destructive) { model.delete(recording) }
         } message: {
@@ -118,8 +126,13 @@ struct RecordingDetailView: View {
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
+            Button("Export", systemImage: "square.and.arrow.up") { showExport = true }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Section("Export") {
+                    Button("Minutes, Notes or Transcript (PDF, Word)…", systemImage: "doc.badge.arrow.up") { showExport = true }
+                        .accessibilityIdentifier("exportDocumentButton")
                     Button("Notes & Transcript (Markdown)", systemImage: "doc.richtext") {
                         shareItem = ShareItem.markdown(for: recording)
                     }

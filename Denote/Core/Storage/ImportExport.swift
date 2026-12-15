@@ -108,7 +108,7 @@ enum Exporter {
         if let version = notes {
             let origin = version.isManualEdit ? "Edited manually" : "AI-generated" + (version.model.map { " with \($0)" } ?? "")
             md += "> \(origin) on \(df.string(from: version.createdAt))\n\n"
-            if let n = version.notes {
+            if let n = version.notes.map(Exporter.cleaned) {
                 if !n.summary.isEmpty { md += "## Summary\n\n\(n.summary)\n\n" }
                 if !n.keyPoints.isEmpty { md += "## Key points\n\n" + n.keyPoints.map { "- \($0)" }.joined(separator: "\n") + "\n\n" }
                 if !n.decisions.isEmpty { md += "## Decisions\n\n" + n.decisions.map { "- \($0)" }.joined(separator: "\n") + "\n\n" }
@@ -122,7 +122,7 @@ enum Exporter {
                 }
                 if !n.openQuestions.isEmpty { md += "## Open questions\n\n" + n.openQuestions.map { "- \($0)" }.joined(separator: "\n") + "\n\n" }
             } else if let text = version.fallbackText {
-                md += "## Notes\n\n\(text)\n\n"
+                md += "## Notes\n\n\(Citations.strip(text))\n\n"
             }
         }
         if !bookmarks.isEmpty {
@@ -137,9 +137,25 @@ enum Exporter {
         return md
     }
 
+    /// Notes with inline segment citations removed, for documents people read.
+    static func cleaned(_ notes: GeneratedNotes) -> GeneratedNotes {
+        var n = notes
+        n.title = Citations.strip(n.title)
+        n.summary = Citations.strip(n.summary)
+        n.keyPoints = n.keyPoints.map(Citations.strip)
+        n.decisions = n.decisions.map(Citations.strip)
+        n.openQuestions = n.openQuestions.map(Citations.strip)
+        n.actionItems = n.actionItems.map { item in
+            var item = item
+            item.task = Citations.strip(item.task)
+            return item
+        }
+        return n
+    }
+
     static func chatMarkdown(title: String, messages: [ChatMessage]) -> String {
         "# Questions about \(title)\n\n" + messages.map { m in
-            (m.role == .user ? "**You:** " : "**AI:** ") + m.content
+            (m.role == .user ? "**You:** " : "**AI:** ") + (m.role == .user ? m.content : Citations.strip(m.content))
         }.joined(separator: "\n\n") + "\n"
     }
 
