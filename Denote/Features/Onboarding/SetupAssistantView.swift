@@ -32,6 +32,7 @@ struct SetupAssistantView: View {
 
     // Automation
     @State private var autoNotes = true
+    @State private var autoSpeakers = true
     @State private var queuedMessage: String?
     @State private var errorMessage: String?
 
@@ -487,6 +488,12 @@ struct SetupAssistantView: View {
                         }
                         .pickerStyle(.menu)
                     }
+                    Divider()
+                    Toggle(isOn: $autoSpeakers) {
+                        toggleLabel("Identify speakers automatically",
+                                    "Labels who said what (Speaker 1, Speaker 2, or names when they’re mentioned). Rename them any time.")
+                    }
+                    .accessibilityIdentifier("setupAutoSpeakers")
                 }
                 if speechChoice == .appleOnDevice && SetupHints.looksLikeGroqKey(groqKey) {
                     Divider()
@@ -597,7 +604,10 @@ struct SetupAssistantView: View {
     private var automationSummary: String {
         var parts: [String] = []
         parts.append(settings.autoTranscribe ? "Transcribe on stop" : "Transcribe manually")
-        if settings.isAIReady { parts.append(settings.autoSummarize ? "notes created automatically" : "notes on request") }
+        if settings.isAIReady {
+            parts.append(settings.autoSummarize ? "notes created automatically" : "notes on request")
+            if settings.autoDetectSpeakers { parts.append("speakers identified") }
+        }
         return parts.joined(separator: ", ")
     }
 
@@ -646,6 +656,7 @@ struct SetupAssistantView: View {
             if saveAssistant() { go(.automation) }
         case .automation:
             settings.autoSummarize = settings.isAIReady && autoNotes
+            settings.autoDetectSpeakers = settings.isAIReady && autoSpeakers
             go(.done)
         case .done:
             finish()
@@ -681,6 +692,7 @@ struct SetupAssistantView: View {
             aiKey = ((try? model.secrets.read(account: existing.keychainAccount)) ?? nil) ?? ""
         }
         autoNotes = settings.hasCompletedOnboarding ? settings.autoSummarize : true
+        autoSpeakers = settings.hasCompletedOnboarding ? settings.autoDetectSpeakers : true
         // Mark loaded after state settles so the change-driven tasks don't fire for the initial values.
         DispatchQueue.main.async {
             loaded = true

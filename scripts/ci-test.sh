@@ -33,6 +33,9 @@ TARGETS=()
 if [[ "$MODE" == "unit" ]]; then TARGETS=(-only-testing:DenoteTests); fi
 
 rm -rf build/TestResults.xcresult
+# Unit tests write sample exported documents (DOCX/PDF) here so they can be inspected from CI artifacts.
+mkdir -p build/samples
+export TEST_RUNNER_DENOTE_SAMPLES_DIR="$PWD/build/samples"
 set +e
 xcodebuild test \
   -project Denote.xcodeproj -scheme Denote -configuration Debug \

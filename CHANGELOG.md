@@ -14,6 +14,17 @@ All notable changes to Denote are documented here. Versions follow semantic vers
 - **Ask** button in the library toolbar (⌘K) once the AI assistant is connected.
 - *Set Up Groq* and *Set Up AI Assistant* buttons where transcription failed or AI isn't connected.
 - One-tap "Transcribe N Failed Recordings Again" in Settings › Speech-to-Text.
+- **Speaker identification.** The AI assistant labels who said what (*Speaker 1*, *Speaker 2*, or real names when they're mentioned).
+  - Run it from the Transcript tab, or automatically after each transcription.
+  - Speakers are colour-coded. Tap one to rename it, or give two speakers the same name to merge them.
+  - Only text is sent. Notes use the speaker names.
+- **Export documents.** Export as **PDF** or **Word (.docx)**, plus Markdown and text, with four templates:
+  - **Meeting Minutes:** details and attendees, summary, discussion, decisions, action-item table and open questions.
+  - **Executive Brief**
+  - **Detailed Notes**
+  - **Transcript:** speaker-labelled, with optional timestamps.
+
+  Open it from the share button on a recording or from Notes.
 
 ### Changed
 - Rebuilt the Ask box:
@@ -26,6 +37,7 @@ All notable changes to Denote are documented here. Versions follow semantic vers
 - Server addresses are completed automatically: `/v1` is added, and `http://` is used for local IPs.
 - Groq model labels now say which to use: **Large v3 Turbo (Recommended)**.
 - The Ask Your Library acknowledgement is remembered.
+- **No more [S12] markers in text.** Notes and answers no longer show segment references at the end of sentences. Sources appear as small tappable timestamps instead, and exports are clean. New notes are asked not to include the markers at all.
 
 ## 0.3.0
 

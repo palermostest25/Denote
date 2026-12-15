@@ -33,6 +33,8 @@ final class SettingsStore: ObservableObject {
     /// Answers to spoken questions are read aloud.
     @Published var speakAnswers: Bool { didSet { defaults.set(speakAnswers, forKey: Keys.speakAnswers) } }
     /// The user acknowledged that library-wide Ask sends transcript excerpts to their provider.
+    /// After transcription, ask the AI assistant to label speakers (only when the assistant is set up).
+    @Published var autoDetectSpeakers: Bool { didSet { defaults.set(autoDetectSpeakers, forKey: Keys.autoSpeakers) } }
     @Published var libraryAskAcknowledged: Bool { didSet { defaults.set(libraryAskAcknowledged, forKey: Keys.libraryAsk) } }
 
     enum Keys {
@@ -57,6 +59,7 @@ final class SettingsStore: ObservableObject {
         static let voiceAutoSend = "ask.voiceAutoSend"
         static let speakAnswers = "ask.speakAnswers"
         static let libraryAsk = "ask.libraryAcknowledged"
+        static let autoSpeakers = "ai.autoSpeakers"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -82,6 +85,7 @@ final class SettingsStore: ObservableObject {
         voiceAutoSend = defaults.object(forKey: Keys.voiceAutoSend) as? Bool ?? true
         speakAnswers = defaults.object(forKey: Keys.speakAnswers) as? Bool ?? true
         libraryAskAcknowledged = defaults.bool(forKey: Keys.libraryAsk)
+        autoDetectSpeakers = defaults.bool(forKey: Keys.autoSpeakers)
     }
 
     func noteRecentModel(_ id: String) {

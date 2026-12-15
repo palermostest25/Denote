@@ -57,6 +57,7 @@ jobs:
             build/TestResults.xcresult
             build/test.log
             build/test-summary.json
+            build/samples
           if-no-files-found: ignore
           retention-days: 14
 

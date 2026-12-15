@@ -267,7 +267,7 @@ struct MessageBubble: View {
 
     var body: some View {
         VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 6) {
-            Text(Self.render(message.content))
+            Text(Self.render(message.role == .assistant ? Citations.strip(message.content) : message.content))
                 .textSelection(.enabled)
                 .padding(12)
                 .background(message.role == .user ? Color.accentColor.opacity(0.15) : Color(.secondarySystemBackground),
@@ -276,7 +276,7 @@ struct MessageBubble: View {
                 SegmentLinks(ids: message.citedSegmentIds, segments: segments, player: player)
             }
             if message.role == .assistant && !message.content.isEmpty && message.content != "…" {
-                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.content }
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = Citations.strip(message.content) }
                     .labelStyle(.iconOnly)
                     .font(.caption)
                     .foregroundStyle(.secondary)

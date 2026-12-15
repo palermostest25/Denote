@@ -133,6 +133,13 @@ struct SettingsView: View {
             } label: {
                 LabeledContent("Note Style", value: settings.template(id: nil).name)
             }
+            Toggle(isOn: $settings.autoDetectSpeakers) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Identify Speakers Automatically")
+                    Text("Labels who said what after each transcription.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .disabled(!settings.isAIReady)
             Toggle("Send Spoken Questions Immediately", isOn: $settings.voiceAutoSend)
             Toggle("Read Answers to Spoken Questions Aloud", isOn: $settings.speakAnswers)
         } header: {

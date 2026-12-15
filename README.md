@@ -82,6 +82,7 @@ You can switch models later from Settings or from the model chip in Notes and As
 
 - **Transcribe automatically:** on by default.
 - **Create notes automatically:** offered once the AI assistant is connected. After each transcription, the transcript is sent to your assistant, and the notes and title are filled in. Choose a **Note style** (meeting, lecture, …).
+- **Identify speakers automatically:** the assistant labels who said what. Rename or merge speakers from the Transcript tab.
 - **Ask by voice:** tap the microphone in Ask, speak, then tap stop. The question is transcribed with your speech-to-text engine and sent, and the answer is read aloud. Both behaviours can be switched off in Settings.
 
 ### Optional remote transcription server
@@ -99,6 +100,16 @@ POST {base}/audio/transcriptions   (multipart/form-data)
 ```
 
 Servers that implement this include [faster-whisper-server / speaches](https://github.com/speaches-ai/speaches) and WhisperX wrappers that expose an OpenAI-compatible API. Diarized speaker labels are shown only when the server actually returns them.
+
+## Exporting minutes
+
+Tap the share button on a recording (or **Export Minutes** in Notes). Choose:
+
+- **Template:** Meeting Minutes, Executive Brief, Detailed Notes or Transcript.
+- **Format:** PDF, Word (.docx), Markdown or Text.
+- **Options:** whether to include the full transcript, and timestamps.
+
+The paper size is Letter in the US, Canada, Mexico and the Philippines, and A4 everywhere else.
 
 ## Architecture
 

@@ -13,6 +13,9 @@ struct TranscriptView: View {
     @State private var showPaste = false
     @State private var confirmRevert = false
     @State private var showSetup = false
+    @State private var showRenameSpeakers = false
+    @State private var showAISetup = false
+    @State private var confirmClearSpeakers = false
 
     var body: some View {
         Group {
@@ -37,6 +40,17 @@ struct TranscriptView: View {
                 recording.transcriptionStatus = .completed
                 recording.transcriptionEngine = "Manual entry (no timestamps)"
                 recording.touch()
+                try? context.save()
+            }
+        }
+        .sheet(isPresented: $showSetup) { SetupAssistantView(isOnboarding: false, start: .speech) }
+        .sheet(isPresented: $showAISetup) { SetupAssistantView(isOnboarding: false, start: .assistant) }
+        .sheet(isPresented: $showRenameSpeakers) {
+            SpeakerRenameSheet(recording: recording)
+        }
+        .confirmationDialog("Remove all speaker labels?", isPresented: $confirmClearSpeakers, titleVisibility: .visible) {
+            Button("Remove Speaker Labels", role: .destructive) {
+                recording.updateSpeakers { _ in nil }
                 try? context.save()
             }
         }
@@ -80,9 +94,14 @@ struct TranscriptView: View {
                         }
                     }
                 }
+                speakerSection
                 Section {
-                    ForEach(segments) { segment in
-                        SegmentRow(segment: segment, isActive: segment.id == activeSegmentID && player.isPlaying, query: search)
+                    let shown = segments
+                    let names = recording.speakerNames
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, segment in
+                        SegmentRow(segment: segment, isActive: segment.id == activeSegmentID && player.isPlaying, query: search,
+                                   showSpeaker: index == 0 || shown[index - 1].speaker != segment.speaker || !search.isEmpty,
+                                   speakerColor: SpeakerPalette.color(for: segment.speaker, in: names))
                             .id(segment.id)
                             .contentShape(Rectangle())
                             .onTapGesture { player.seek(to: segment.start); if !player.isPlaying { player.play() } }
@@ -101,6 +120,75 @@ struct TranscriptView: View {
             .onChange(of: activeSegmentID) { _, id in
                 guard player.isPlaying, search.isEmpty, let id else { return }
                 withAnimation { proxy.scrollTo(id, anchor: .center) }
+            }
+        }
+    }
+
+    private var isDetectingSpeakers: Bool {
+        queue.isQueued(recording.id, kind: .speakers)
+    }
+
+    @ViewBuilder
+    private var speakerSection: some View {
+        let names = recording.speakerNames
+        Section {
+            if isDetectingSpeakers {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text(queue.activeJob?.kind == .speakers && queue.activeJob?.recordingID == recording.id
+                         ? "Identifying speakers…" : "Waiting to identify speakers…")
+                        .font(.subheadline)
+                    Spacer()
+                    Button("Cancel") { queue.cancel(recordingID: recording.id, kind: .speakers) }.font(.footnote)
+                }
+            } else if names.isEmpty {
+                Button {
+                    if settings.isAIReady { queue.enqueueSpeakers(for: recording) } else { showAISetup = true }
+                } label: {
+                    Label(settings.isAIReady ? "Identify Speakers" : "Identify Speakers (connect AI assistant)", systemImage: "person.2.wave.2")
+                }
+                .accessibilityIdentifier("identifySpeakersButton")
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(names, id: \.self) { name in
+                            Button {
+                                showRenameSpeakers = true
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Circle().fill(SpeakerPalette.color(for: name, in: names) ?? .secondary).frame(width: 8, height: 8)
+                                    Text(name).font(.subheadline.weight(.medium))
+                                    Text("\(recording.effectiveTranscript.filter { $0.speaker == name }.count)")
+                                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 6)
+                                .background(Color(.secondarySystemBackground), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Menu {
+                            Button("Rename Speakers…", systemImage: "pencil") { showRenameSpeakers = true }
+                            Button("Identify Again", systemImage: "arrow.clockwise") { queue.enqueueSpeakers(for: recording) }
+                                .disabled(!settings.isAIReady)
+                            Button("Remove Speaker Labels", systemImage: "person.crop.circle.badge.xmark", role: .destructive) {
+                                confirmClearSpeakers = true
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle").font(.title3)
+                        }
+                        .accessibilityLabel("Speaker options")
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            if let error = queue.speakerErrors[recording.id], !isDetectingSpeakers {
+                Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.orange)
+            }
+        } footer: {
+            if !names.isEmpty {
+                Text("Estimated by your AI assistant from the wording. Tap a name to rename; long-press a line to fix its speaker.")
+            } else if !isDetectingSpeakers {
+                Text("Your AI assistant reads the transcript and labels who said what. Only text is sent.")
             }
         }
     }
@@ -153,7 +241,6 @@ struct TranscriptView: View {
             engineMenu(title: "Try Another Engine")
             Button("Enter Transcript Manually") { showPaste = true }
         }
-        .sheet(isPresented: $showSetup) { SetupAssistantView(isOnboarding: false, start: .speech) }
     }
 
     private var activeEngineName: String {
@@ -211,6 +298,8 @@ struct SegmentRow: View {
     let segment: TranscriptSegment
     let isActive: Bool
     let query: String
+    var showSpeaker: Bool = true
+    var speakerColor: Color? = nil
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -219,8 +308,9 @@ struct SegmentRow: View {
                 .foregroundStyle(Color.accentColor)
                 .frame(minWidth: 44, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
-                if let speaker = segment.speaker {
-                    Text(speaker).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                if let speaker = segment.speaker, showSpeaker {
+                    Text(speaker).font(.caption.weight(.semibold)).foregroundStyle(speakerColor ?? .secondary)
+                        .padding(.top, 4)
                 }
                 Text(highlighted)
                     .font(.body)
@@ -313,5 +403,69 @@ struct PasteTranscriptView: View {
                 }
             }
         }
+    }
+}
+
+/// Stable colours for speaker labels, by order of first appearance.
+enum SpeakerPalette {
+    static let colors: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .brown, .indigo]
+
+    static func color(for speaker: String?, in names: [String]) -> Color? {
+        guard let speaker, let index = names.firstIndex(of: speaker) else { return nil }
+        return colors[index % colors.count]
+    }
+}
+
+/// Renames (or merges, by giving two speakers the same name) the speakers in a recording.
+struct SpeakerRenameSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var context
+    @Bindable var recording: Recording
+    @State private var names: [String: String] = [:]
+    @State private var original: [String] = []
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(original, id: \.self) { name in
+                        HStack(spacing: 12) {
+                            Circle().fill(SpeakerPalette.color(for: name, in: original) ?? .secondary).frame(width: 10, height: 10)
+                            TextField(name, text: Binding(get: { names[name] ?? name }, set: { names[name] = $0 }))
+                                .textInputAutocapitalization(.words)
+                            Spacer()
+                            Text(sample(for: name)).font(.caption).foregroundStyle(.secondary).lineLimit(1).frame(maxWidth: 140, alignment: .trailing)
+                        }
+                    }
+                } footer: {
+                    Text("Give two speakers the same name to merge them. Clear a name to remove that label.")
+                }
+            }
+            .navigationTitle("Speakers")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { save() }.fontWeight(.semibold)
+                }
+            }
+            .onAppear {
+                original = recording.speakerNames
+            }
+        }
+    }
+
+    private func sample(for name: String) -> String {
+        recording.effectiveTranscript.first { $0.speaker == name }.map { "“\($0.text)”" } ?? ""
+    }
+
+    private func save() {
+        let mapping = names.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        recording.updateSpeakers { segment in
+            guard let speaker = segment.speaker, let renamed = mapping[speaker] else { return segment.speaker }
+            return renamed.isEmpty ? nil : String(renamed.prefix(40))
+        }
+        try? context.save()
+        dismiss()
     }
 }

@@ -11,6 +11,7 @@ struct NotesView: View {
     @State private var versionIndex: Int?
     @State private var showGenerate = false
     @State private var showSetup = false
+    @State private var showExport = false
     @State private var editingVersion: NoteVersion?
 
     var body: some View {
@@ -34,6 +35,7 @@ struct NotesView: View {
         .sheet(isPresented: $showGenerate) {
             GenerateNotesSheet(recording: recording)
         }
+        .sheet(isPresented: $showExport) { ExportSheet(recording: recording) }
         .sheet(item: $editingVersion) { version in
             NotesEditor(version: version) { edited in
                 var versions = recording.noteVersions
@@ -110,7 +112,7 @@ struct NotesView: View {
             }
             if let notes = version.notes {
                 if !notes.summary.isEmpty {
-                    Section("Summary") { Text(notes.summary).textSelection(.enabled) }
+                    Section("Summary") { Text(Citations.strip(notes.summary)).textSelection(.enabled) }
                 }
                 bulletSection("Key Points", notes.keyPoints)
                 bulletSection("Decisions", notes.decisions)
@@ -118,7 +120,7 @@ struct NotesView: View {
                     Section("Action Items") {
                         ForEach(Array(notes.actionItems.enumerated()), id: \.offset) { _, item in
                             VStack(alignment: .leading, spacing: 4) {
-                                Label(item.task, systemImage: "circle")
+                                Label(Citations.strip(item.task), systemImage: "circle")
                                 HStack(spacing: 8) {
                                     Text("Owner: \(item.owner ?? "not stated")")
                                     Text("Due: \(item.dueDate ?? "not stated")")
@@ -134,7 +136,7 @@ struct NotesView: View {
                 bulletSection("Open Questions", notes.openQuestions)
             } else if let text = version.fallbackText {
                 Section {
-                    Text(text).textSelection(.enabled)
+                    Text(Citations.strip(text)).textSelection(.enabled)
                 } header: {
                     Text("Notes")
                 } footer: {
@@ -145,6 +147,7 @@ struct NotesView: View {
                 Button("Regenerate…", systemImage: "arrow.clockwise") { showGenerate = true }
                     .disabled(!settings.aiProcessingEnabled || settings.defaultProfile == nil)
                 Button("Edit Notes", systemImage: "pencil") { editingVersion = version }
+                Button("Export Minutes (PDF, Word)…", systemImage: "doc.badge.arrow.up") { showExport = true }
                 Button("Copy as Markdown", systemImage: "doc.on.doc") {
                     UIPasteboard.general.string = Exporter.markdown(title: recording.title, date: recording.createdAt,
                                                                     duration: recording.duration, notes: version,
@@ -162,7 +165,13 @@ struct NotesView: View {
         if !items.isEmpty {
             Section(title) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, text in
-                    Text("• " + text).textSelection(.enabled)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("• " + Citations.strip(text)).textSelection(.enabled)
+                        let cited = CitationParser.citedIds(in: text, valid: Set(recording.effectiveTranscript.map(\.id)))
+                        if !cited.isEmpty {
+                            SegmentLinks(ids: cited, segments: recording.effectiveTranscript, player: player)
+                        }
+                    }
                 }
             }
         }

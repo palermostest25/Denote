@@ -162,7 +162,7 @@ struct LibraryChatView: View {
                 .padding(12)
                 .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 14))
                 .frame(maxWidth: .infinity, alignment: .trailing)
-            Text(MessageBubble.render(turn.answer))
+            Text(MessageBubble.render(Citations.strip(turn.answer)))
                 .textSelection(.enabled)
                 .foregroundStyle(turn.isError ? .orange : .primary)
                 .padding(12)

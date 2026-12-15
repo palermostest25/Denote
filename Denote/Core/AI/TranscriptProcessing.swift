@@ -115,6 +115,23 @@ enum CitationParser {
     }
 }
 
+/// Removes inline segment citations such as "[S12]", "(S3, S4)" or "[R2:S14]" from text shown to people.
+/// Denote shows sources as tappable timestamps instead.
+enum Citations {
+    private static let pattern = try? NSRegularExpression(
+        pattern: "\\s*[\\[(]\\s*(?:R\\d+\\s*:\\s*)?S\\d+(?:\\s*(?:[,;–-]|and|to)\\s*(?:R\\d+\\s*:\\s*)?S?\\d+)*\\s*[\\])]",
+        options: [.caseInsensitive])
+
+    static func strip(_ text: String) -> String {
+        guard let pattern else { return text }
+        let range = NSRange(text.startIndex..., in: text)
+        var out = pattern.stringByReplacingMatches(in: text, range: range, withTemplate: "")
+        out = out.replacingOccurrences(of: " +([.,;:!?])", with: "$1", options: .regularExpression)
+        out = out.replacingOccurrences(of: "[ \\t]{2,}", with: " ", options: .regularExpression)
+        return out.trimmingCharacters(in: .whitespaces)
+    }
+}
+
 enum NotesParser {
     /// Extracts a JSON object from model output (handles code fences and leading prose) and validates it.
     /// Segment references that don't exist in the transcript are removed.
